@@ -8,7 +8,7 @@ services:
       - key: TIENDITA_DB_HOST
         sync: false
       - key: TIENDITA_DB_PORT
-        value: "3306"
+        value: "4000"
       - key: TIENDITA_DB_NAME
         value: "tiendita_db"
       - key: TIENDITA_DB_USER

@@ -24,7 +24,8 @@ function get_db(bool $withDatabase = true): PDO
         PDO::ATTR_EMULATE_PREPARES   => false,
     ];
 
-    if (!empty($cfg['db_ssl'])) {
+    $useSsl = !empty($cfg['db_ssl']) || stripos((string) $cfg['db_host'], 'tidbcloud.com') !== false;
+    if ($useSsl) {
         $caPath = (string) ($cfg['db_ssl_ca'] ?? '');
         if ($caPath === '' && is_file('/etc/ssl/certs/ca-certificates.crt')) {
             $caPath = '/etc/ssl/certs/ca-certificates.crt';
