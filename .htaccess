@@ -1,0 +1,22 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Bloquear acceso HTTP directo a carpetas y archivos internos
+    RewriteRule ^(sql|tests|\.agents|\.git)(/|$) - [F,L]
+    RewriteRule ^(AGENTS\.md|Dockerfile|render\.yaml|\.dockerignore|\.gitignore)$ - [F,L]
+</IfModule>
+
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+</IfModule>
+
+<IfModule mod_headers.c>
+    <Files "manifest.json">
+        Header set Content-Type "application/manifest+json; charset=utf-8"
+    </Files>
+    # Evitar caché del navegador sobre el Service Worker para recibir actualizaciones al instante
+    <Files "service-worker.js">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </Files>
+</IfModule>

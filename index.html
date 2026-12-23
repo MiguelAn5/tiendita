@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1d4ed8">
+  <title>Punto de Venta | Tiendita</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg">
+  <link rel="apple-touch-icon" href="./assets/icons/icon.svg">
+  <link rel="stylesheet" href="./assets/css/app.css">
+</head>
+<body>
+  <a href="#view-title" class="skip-link visually-hidden">Saltar al contenido principal</a>
+
+  <!-- Pantalla de Acceso por Clave (PIN de 4 dígitos con límite de 3 intentos) -->
+  <main class="auth-screen" id="auth-lock-screen">
+    <article class="auth-card">
+      <header class="auth-header">
+        <img src="./assets/icons/icon.svg" alt="" class="auth-logo" width="52" height="52">
+        <h1 class="auth-title" id="auth-title">Acceso a Tiendita</h1>
+        <p class="auth-subtitle">Ingresa la clave de 4 dígitos para abrir el sistema.</p>
+        <output id="auth-attempts-badge" class="badge badge-blue" aria-live="off">3 intentos disponibles</output>
+      </header>
+
+      <form id="form-pin-unlock" class="auth-form" action="./api/auth.php" method="POST">
+        <div class="field-group">
+          <label for="input-access-pin" class="field-label">Clave de seguridad</label>
+          <div class="pin-input-row">
+            <input
+              type="password"
+              id="input-access-pin"
+              name="pin"
+              class="field-input pin-input"
+              inputmode="numeric"
+              pattern="[0-9]{4}"
+              maxlength="4"
+              autocomplete="current-password"
+              enterkeyhint="done"
+              placeholder="••••"
+              required
+              autofocus
+            >
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              id="btn-toggle-pin"
+              aria-pressed="false"
+              aria-label="Mostrar clave"
+            >
+              Mostrar
+            </button>
+          </div>
+        </div>
+
+        <p id="auth-error-msg" class="auth-feedback" role="alert" hidden></p>
+
+        <div class="pin-keypad" role="group" aria-label="Teclado numérico">
+          <button type="button" class="pin-key" data-pin-key="1">1</button>
+          <button type="button" class="pin-key" data-pin-key="2">2</button>
+          <button type="button" class="pin-key" data-pin-key="3">3</button>
+          <button type="button" class="pin-key" data-pin-key="4">4</button>
+          <button type="button" class="pin-key" data-pin-key="5">5</button>
+          <button type="button" class="pin-key" data-pin-key="6">6</button>
+          <button type="button" class="pin-key" data-pin-key="7">7</button>
+          <button type="button" class="pin-key" data-pin-key="8">8</button>
+          <button type="button" class="pin-key" data-pin-key="9">9</button>
+          <button type="button" class="pin-key pin-key-fn" data-pin-key="clear">Limpiar</button>
+          <button type="button" class="pin-key" data-pin-key="0">0</button>
+          <button type="button" class="pin-key pin-key-fn" data-pin-key="back" aria-label="Borrar último dígito">⌫</button>
+        </div>
+
+        <button type="submit" class="btn btn-accent btn-lg" id="btn-submit-pin" style="inline-size: 100%;">
+          Acceder a Tiendita
+        </button>
+      </form>
+    </article>
+  </main>
+
+  <div class="app-shell" id="app-shell-container" hidden inert>
+    <aside class="app-sidebar" aria-label="Barra lateral de Tiendita">
+      <div class="brand-block">
+        <img src="./assets/icons/icon.svg" alt="" class="brand-logo" width="38" height="38">
+        <div class="brand-copy">
+          <span class="brand-name">Tiendita</span>
+          <span class="brand-tagline">POS Offline-First</span>
+        </div>
+      </div>
+
+      <nav class="primary-nav" aria-label="Principal">
+        <ul class="nav-list">
+          <li>
+            <button type="button" class="nav-btn" data-nav="venta" aria-current="page">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h2l2.4 10.2a2 2 0 0 0 2 1.5h7.8a2 2 0 0 0 1.9-1.4L21 8H6.2M9 20a1.5 1.5 0 1 0 0 .01M18 20a1.5 1.5 0 1 0 0 .01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Ventas</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="verificador">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 8v8M10 8v8M14 8v8M17 8v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <span>Verificador</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="productos">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Productos</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="fiados">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M16 11h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Fiados</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="reportes">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 16V10M12 16V5M17 16v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <span>Reportes</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+
+      <div class="sidebar-footer">
+        <p class="device-chip" id="device-id-chip">ID: ...</p>
+      </div>
+    </aside>
+
+    <div class="app-workspace">
+      <header class="topbar">
+        <div class="topbar-heading">
+          <img src="./assets/icons/icon.svg" alt="" class="mobile-brand-logo" width="32" height="32">
+          <div>
+            <h1 class="topbar-title" id="view-title" tabindex="-1">Punto de Venta</h1>
+            <p class="topbar-subtitle" id="view-subtitle">Múltiples cuentas abiertas · Efectivo y Fiado</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <output class="sync-pill" id="sync-status-pill" data-state="online" aria-live="off">
+            <span class="sync-dot" aria-hidden="true"></span>
+            <span id="sync-status-text">Iniciando...</span>
+          </output>
+
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-sync-now" aria-label="Sincronizar datos con el servidor">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.4-6.4L3 8M3 3v5h5M3 12a9 9 0 0 0 15.4 6.4L21 16M21 21v-5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="sync-btn-label">Sincronizar</span>
+          </button>
+
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-lock-app" aria-label="Bloquear pantalla con clave">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span class="sync-btn-label">Bloquear</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content-area" id="main-content">
+        <!-- VISTA 1: PUNTO DE VENTA MULTI-CUENTA COMPLETO -->
+        <section class="view-panel view-stack" id="view-venta" data-view="venta">
+          <div class="open-sales-toolbar">
+            <div class="open-sales-tabs" id="open-sales-tabs" role="group" aria-label="Cuentas de venta abiertas"></div>
+            <button type="button" class="btn btn-accent btn-sm" id="btn-new-open-sale">
+              + Nueva cuenta
+            </button>
+          </div>
+
+          <div class="pos-grid">
+            <!-- Panel Izquierdo: Buscador, Lector y Catálogo Táctil -->
+            <article class="surface-card">
+              <search>
+                <form id="form-pos-search" class="scanner-form" action="./index.html" method="GET">
+                  <label for="pos-search-input" class="field-label">Buscar producto o escanear código</label>
+                  <div class="scanner-input-row">
+                    <input
+                      type="search"
+                      id="pos-search-input"
+                      name="q"
+                      class="field-input"
+                      placeholder="Nombre o código de barras..."
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      enterkeyhint="search"
+                    >
+                    <button type="submit" class="btn btn-primary btn-sm">Agregar</button>
+                    <button type="button" class="btn btn-tonal btn-sm" id="btn-pos-camera">Cámara</button>
+                  </div>
+                </form>
+              </search>
+
+              <div id="pos-category-pills" class="category-pills" role="group" aria-label="Filtrar por categoría"></div>
+
+              <div id="pos-products-grid" class="pos-catalog-grid"></div>
+            </article>
+
+            <!-- Panel Derecho: Ticket Activo, Fecha de Venta y Cobro -->
+            <article class="surface-card surface-card-highlight pos-ticket-card">
+              <header class="card-header" style="margin-block-end: 0;">
+                <div>
+                  <h2 class="card-title" id="active-sale-heading">Venta 1</h2>
+                  <p class="card-desc">Guardada automáticamente en este dispositivo.</p>
+                </div>
+                <div class="toolbar-actions">
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-rename-open-sale">Renombrar</button>
+                  <button type="button" class="btn btn-danger-outline btn-sm" id="btn-close-open-sale">Descartar</button>
+                </div>
+              </header>
+
+              <!-- Fecha de Venta (Precios Históricos) -->
+              <div class="pos-date-bar">
+                <label class="checkbox-inline" for="pos-usar-fecha-especifica">
+                  <input type="checkbox" id="pos-usar-fecha-especifica">
+                  <span>Capturar venta con otra fecha (aplicar precio histórico)</span>
+                </label>
+                <div id="pos-fecha-especifica-wrap" hidden>
+                  <label for="pos-fecha-venta" class="visually-hidden">Fecha y hora de la venta</label>
+                  <input type="datetime-local" id="pos-fecha-venta" class="field-input">
+                </div>
+              </div>
+
+              <!-- Artículos del Carrito -->
+              <ul id="pos-cart-items" class="cart-list" hidden></ul>
+              <div id="pos-cart-empty" class="empty-state" style="padding-block: 1.4rem;">
+                <p>Cuenta vacía. Toca un producto del catálogo o escanea su código de barras.</p>
+              </div>
+
+              <!-- Total y Formulario de Cobro (Efectivo o Fiado) -->
+              <form id="form-pos-checkout" class="scanner-form" action="./index.html" method="POST">
+                <div class="pos-total-banner">
+                  <span class="pos-total-label">Total a cobrar</span>
+                  <strong class="pos-total-value" id="pos-total-amount">$0.00</strong>
+                </div>
+
+                <fieldset class="radio-fieldset">
+                  <legend>Forma de cobro</legend>
+                  <div class="radio-cards">
+                    <label class="radio-card" for="pos-pago-efectivo">
+                      <input type="radio" id="pos-pago-efectivo" name="pos_tipo_pago" value="efectivo" checked>
+                      <span>Efectivo</span>
+                    </label>
+                    <label class="radio-card" for="pos-pago-fiado">
+                      <input type="radio" id="pos-pago-fiado" name="pos_tipo_pago" value="fiado">
+                      <span>Fiado (a cuenta)</span>
+                    </label>
+                  </div>
+                </fieldset>
+
+                <!-- Opciones Efectivo -->
+                <div id="pos-panel-efectivo" class="field-group">
+                  <label for="pos-efectivo-recibido" class="field-label">Efectivo recibido ($)</label>
+                  <input
+                    type="number"
+                    id="pos-efectivo-recibido"
+                    class="field-input"
+                    min="0"
+                    step="0.01"
+                    inputmode="decimal"
+                    placeholder=" Vacío = pago exacto"
+                  >
+                  <div class="quick-chips">
+                    <button type="button" class="chip-btn" data-cash-preset="exact">Exacto</button>
+                    <button type="button" class="chip-btn" data-cash-preset="50">$50</button>
+                    <button type="button" class="chip-btn" data-cash-preset="100">$100</button>
+                    <button type="button" class="chip-btn" data-cash-preset="200">$200</button>
+                    <button type="button" class="chip-btn" data-cash-preset="500">$500</button>
+                  </div>
+                  <output id="pos-cambio-output" class="stock-preview-banner">Cambio a entregar: $0.00</output>
+                </div>
+
+                <!-- Opciones Fiado -->
+                <div id="pos-panel-fiado" class="scanner-form" hidden>
+                  <div class="field-group">
+                    <label for="pos-cliente-id" class="field-label">Persona a quien se fía <span class="req-mark" aria-hidden="true">*</span></label>
+                    <div class="scanner-input-row">
+                      <select id="pos-cliente-id" class="field-select" style="flex: 1 1 12rem;"></select>
+                      <button type="button" class="btn btn-accent btn-sm" id="btn-pos-nuevo-cliente">+ Nueva persona</button>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="pos-pago-inicial" class="field-label">Deja pago inicial en efectivo hoy ($) (opcional)</label>
+                    <input
+                      type="number"
+                      id="pos-pago-inicial"
+                      class="field-input"
+                      min="0"
+                      step="0.01"
+                      inputmode="decimal"
+                      placeholder="0.00"
+                    >
+                  </div>
+
+                  <output id="pos-fiado-restante-output" class="stock-preview-banner">Saldo que quedará fiado: $0.00</output>
+                </div>
+
+                <div class="field-group">
+                  <label for="pos-notas" class="field-label">Nota opcional del ticket</label>
+                  <input type="text" id="pos-notas" class="field-input" maxlength="160" placeholder="Ej. Se llevó envase retornable...">
+                </div>
+
+                <button type="submit" class="btn btn-accent btn-lg" id="btn-completar-venta" disabled>
+                  Cobrar en efectivo ($0.00)
+                </button>
+              </form>
+            </article>
+          </div>
+
+          <!-- Estado técnico PWA Offline colapsable -->
+          <details class="surface-card diagnostics-disclosure">
+            <summary>Estado técnico Offline, Service Worker y almacenamiento local</summary>
+            <dl class="pwa-status-grid" id="pwa-diagnostics">
+              <div class="stat-box stat-box-blue">
+                <dt class="stat-label">Motor Local (IndexedDB)</dt>
+                <dd class="stat-value" id="diag-idb-state">Conectando...</dd>
+                <dd class="stat-meta" id="diag-last-sync">Última sync: —</dd>
+              </div>
+              <div class="stat-box">
+                <dt class="stat-label">Service Worker (Offline)</dt>
+                <dd class="stat-value" id="diag-sw-state">Verificando...</dd>
+                <dd class="stat-meta">App Shell cacheada localmente</dd>
+              </div>
+              <div class="stat-box stat-box-accent">
+                <dt class="stat-label">Ventas Abiertas Activas</dt>
+                <dd class="stat-value" id="diag-open-sales">0</dd>
+                <dd class="stat-meta">Cuentas simultáneas en mostrador</dd>
+              </div>
+              <div class="stat-box">
+                <dt class="stat-label">Catálogo y Cola Sync</dt>
+                <dd class="stat-value" id="diag-counts">0 prod · 0 en cola</dd>
+                <dd class="stat-meta" id="diag-clientes-ventas">0 clientes · 0 ventas</dd>
+              </div>
+            </dl>
+          </details>
+        </section>
+
+        <!-- VISTA 2: VERIFICADOR DE PRECIOS Y ESCÁNER DE CÓDIGO DE BARRAS -->
+        <section class="view-panel" id="view-verificador" data-view="verificador" hidden>
+          <div class="verifier-layout">
+            <article class="surface-card">
+              <h2 class="card-title">Escanear o buscar producto</h2>
+              <p class="card-desc">Compatible con lector láser USB en cualquier pantalla, cámara o búsqueda manual.</p>
+
+              <search style="margin-block-start: 1rem;">
+                <form id="form-verificador" class="scanner-form" action="./index.html" method="GET">
+                  <label for="input-verificador-codigo" class="field-label">Código de barras o nombre</label>
+                  <div class="scanner-input-row">
+                    <input
+                      type="search"
+                      id="input-verificador-codigo"
+                      name="codigo"
+                      class="field-input"
+                      placeholder="Ej. 7501055300075 o Queso"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      enterkeyhint="search"
+                    >
+                    <button type="submit" class="btn btn-primary">Consultar</button>
+                  </div>
+
+                  <div class="toolbar-actions">
+                    <button type="button" class="btn btn-tonal btn-sm" id="btn-toggle-camara" aria-pressed="false">
+                      Usar cámara
+                    </button>
+                    <select id="select-camera-device" class="field-select" aria-label="Seleccionar cámara" style="inline-size: auto; min-inline-size: 11rem;" hidden></select>
+                  </div>
+                </form>
+              </search>
+
+              <ul id="verificador-quick-matches" class="quick-matches" hidden></ul>
+
+              <div id="camera-scanner-stage" class="camera-stage" hidden>
+                <video id="camera-scanner-video" playsinline muted width="640" height="400"></video>
+                <div class="camera-guide-frame" aria-hidden="true"></div>
+                <p id="camera-scanner-status" class="camera-status">Iniciando cámara...</p>
+              </div>
+            </article>
+
+            <div id="verificador-result-box"></div>
+          </div>
+        </section>
+
+        <!-- VISTA 3: CATÁLOGO DE PRODUCTOS E INVENTARIO -->
+        <section class="view-panel view-stack" id="view-productos" data-view="productos" hidden>
+          <dl class="pwa-status-grid">
+            <div class="stat-box stat-box-blue">
+              <dt class="stat-label">Productos en Catálogo</dt>
+              <dd class="stat-value" id="cat-stat-total">0</dd>
+              <dd class="stat-meta">Activos para venta online y offline</dd>
+            </div>
+            <div class="stat-box">
+              <dt class="stat-label">Venta por Peso o Mixtos</dt>
+              <dd class="stat-value" id="cat-stat-mixtos">0</dd>
+              <dd class="stat-meta">Granel (kg) o pieza + kilo</dd>
+            </div>
+            <div class="stat-box stat-box-accent">
+              <dt class="stat-label">Alertas de Bajo Stock</dt>
+              <dd class="stat-value" id="cat-stat-bajo">0</dd>
+              <dd class="stat-meta">Existencia igual o menor al mínimo</dd>
+            </div>
+          </dl>
+
+          <article class="surface-card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Catálogo e Inventario</h2>
+                <p class="card-desc">Registra productos por pieza, peso o ambos; actualiza precios con historial por fecha y controla existencias.</p>
+              </div>
+              <div class="toolbar-actions">
+                <button type="button" class="btn btn-accent" id="btn-nuevo-producto">
+                  + Nuevo producto
+                </button>
+              </div>
+            </header>
+
+            <search>
+              <form id="form-buscar-productos" class="filter-bar" action="./index.html" method="GET">
+                <div class="field-group search-box">
+                  <label for="input-buscar-productos" class="field-label">Buscar en catálogo</label>
+                  <input
+                    type="search"
+                    id="input-buscar-productos"
+                    name="q"
+                    class="field-input"
+                    placeholder="Nombre, código de barras o categoría..."
+                    autocorrect="off"
+                    spellcheck="false"
+                  >
+                </div>
+
+                <div class="field-group">
+                  <label for="select-filtro-categoria" class="field-label">Categoría</label>
+                  <select id="select-filtro-categoria" name="categoria" class="field-select">
+                    <option value="">Todas las categorías</option>
+                  </select>
+                </div>
+
+                <div class="filter-group">
+                  <button type="button" class="btn btn-ghost" id="btn-filtro-bajo-stock" aria-pressed="false">
+                    Solo bajo stock
+                  </button>
+                </div>
+              </form>
+            </search>
+
+            <div
+              id="productos-table-region"
+              class="table-wrapper"
+              tabindex="0"
+              role="region"
+              aria-labelledby="productos-table-caption"
+            >
+              <table class="data-table">
+                <caption id="productos-table-caption" class="visually-hidden">
+                  Listado de productos registrados, precios vigentes y existencias de inventario
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Producto</th>
+                    <th scope="col">Modalidad</th>
+                    <th scope="col">Precios vigentes</th>
+                    <th scope="col">Inventario</th>
+                    <th scope="col">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-productos"></tbody>
+              </table>
+            </div>
+
+            <div id="productos-empty-state" class="empty-state" hidden>
+              <p id="productos-empty-msg">Aún no hay productos registrados en el catálogo.</p>
+              <button type="button" class="btn btn-primary" id="btn-empty-nuevo-producto">
+                Registrar primer producto
+              </button>
+            </div>
+          </article>
+        </section>
+
+        <!-- VISTA 4: MÓDULO DE FIADOS (CUENTAS POR COBRAR Y ABONOS) -->
+        <section class="view-panel view-stack" id="view-fiados" data-view="fiados" hidden>
+          <dl class="pwa-status-grid">
+            <div class="stat-box stat-box-accent">
+              <dt class="stat-label">Total por Cobrar en Tienda</dt>
+              <dd class="stat-value" id="fiados-stat-total">$0.00</dd>
+              <dd class="stat-meta">Saldo pendiente acumulado</dd>
+            </div>
+            <div class="stat-box stat-box-blue">
+              <dt class="stat-label">Personas con Adeudo</dt>
+              <dd class="stat-value" id="fiados-stat-deudores">0</dd>
+              <dd class="stat-meta">Cuentas activas por liquidar</dd>
+            </div>
+            <div class="stat-box">
+              <dt class="stat-label">Personas Registradas</dt>
+              <dd class="stat-value" id="fiados-stat-clientes">0</dd>
+              <dd class="stat-meta">Directorio disponible offline</dd>
+            </div>
+          </dl>
+
+          <article class="surface-card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Personas con Fiado y Registro de Abonos</h2>
+                <p class="card-desc">Consulta qué productos llevó cada persona por fecha y registra pagos parciales o liquidaciones en efectivo.</p>
+              </div>
+              <div class="toolbar-actions">
+                <button type="button" class="btn btn-accent" id="btn-nuevo-cliente">
+                  + Nueva persona
+                </button>
+              </div>
+            </header>
+
+            <search>
+              <form id="form-buscar-clientes" class="filter-bar" action="./index.html" method="GET">
+                <div class="field-group search-box">
+                  <label for="input-buscar-clientes" class="field-label">Buscar persona</label>
+                  <input
+                    type="search"
+                    id="input-buscar-clientes"
+                    class="field-input"
+                    placeholder="Nombre, referencia o teléfono..."
+                  >
+                </div>
+                <div class="filter-group">
+                  <button type="button" class="btn btn-ghost" id="btn-filtro-deudores" aria-pressed="false">
+                    Solo con saldo pendiente
+                  </button>
+                </div>
+              </form>
+            </search>
+
+            <div
+              id="clientes-table-region"
+              class="table-wrapper"
+              tabindex="0"
+              role="region"
+              aria-labelledby="clientes-table-caption"
+            >
+              <table class="data-table" style="--label-2: 'Contacto'; --label-3: 'Saldo pendiente'; --label-4: 'Acciones';">
+                <caption id="clientes-table-caption" class="visually-hidden">
+                  Directorio de personas con crédito fiado y saldos pendientes
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Persona</th>
+                    <th scope="col">Contacto / Límite</th>
+                    <th scope="col">Saldo pendiente</th>
+                    <th scope="col">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-clientes"></tbody>
+              </table>
+            </div>
+
+            <div id="clientes-empty-state" class="empty-state" hidden>
+              <p id="clientes-empty-msg">Aún no hay personas registradas en el directorio de fiados.</p>
+              <button type="button" class="btn btn-primary" id="btn-empty-nuevo-cliente">
+                Registrar primera persona
+              </button>
+            </div>
+          </article>
+        </section>
+
+        <!-- VISTA 5: REPORTES DE VENTAS Y CORTE DE EFECTIVO -->
+        <section class="view-panel view-stack" id="view-reportes" data-view="reportes" hidden>
+          <article class="surface-card">
+            <form id="form-reportes-rango" class="filter-bar" style="margin-block-end: 0;" action="./index.html" method="GET">
+              <div class="field-group">
+                <label for="rep-fecha-desde" class="field-label">Desde</label>
+                <input type="date" id="rep-fecha-desde" class="field-input">
+              </div>
+
+              <div class="field-group">
+                <label for="rep-fecha-hasta" class="field-label">Hasta</label>
+                <input type="date" id="rep-fecha-hasta" class="field-input">
+              </div>
+
+              <div class="filter-group">
+                <button type="button" class="btn btn-tonal btn-sm" data-rep-range="hoy">Hoy</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-rep-range="ayer">Ayer</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-rep-range="7dias">Últimos 7 días</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-rep-range="mes">Este mes</button>
+              </div>
+            </form>
+          </article>
+
+          <dl class="pwa-status-grid">
+            <div class="stat-box stat-box-accent">
+              <dt class="stat-label">Efectivo Total en Caja</dt>
+              <dd class="stat-value" id="rep-stat-caja">$0.00</dd>
+              <dd class="stat-meta" id="rep-stat-caja-meta">Ventas: $0.00 + Abonos: $0.00</dd>
+            </div>
+            <div class="stat-box stat-box-blue">
+              <dt class="stat-label">Total Vendido (Periodo)</dt>
+              <dd class="stat-value" id="rep-stat-vendido">$0.00</dd>
+              <dd class="stat-meta" id="rep-stat-vendido-meta">0 ventas · Promedio $0.00</dd>
+            </div>
+            <div class="stat-box">
+              <dt class="stat-label">Abonos de Fiado Cobrados</dt>
+              <dd class="stat-value" id="rep-stat-abonos">$0.00</dd>
+              <dd class="stat-meta" id="rep-stat-abonos-meta">0 abonos recibidos</dd>
+            </div>
+            <div class="stat-box">
+              <dt class="stat-label">Fiado Otorgado en Periodo</dt>
+              <dd class="stat-value" id="rep-stat-fiado">$0.00</dd>
+              <dd class="stat-meta" id="rep-stat-fiado-meta">Cartera total por cobrar: $0.00</dd>
+            </div>
+          </dl>
+
+          <div class="split-tables">
+            <article class="surface-card">
+              <h2 class="card-title" style="margin-block-end: 0.75rem;">Productos vendidos</h2>
+              <div class="table-wrapper" tabindex="0" role="region" aria-label="Productos vendidos en el periodo">
+                <table class="data-table" style="--label-2: 'Cantidad'; --label-3: 'Importe';">
+                  <thead>
+                    <tr>
+                      <th scope="col">Producto</th>
+                      <th scope="col">Cantidad</th>
+                      <th scope="col">Importe</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-rep-productos"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <h2 class="card-title" style="margin-block-end: 0.75rem;">Tickets registrados</h2>
+              <div class="table-wrapper" tabindex="0" role="region" aria-label="Tickets de venta en el periodo">
+                <table class="data-table" style="--label-2: 'Pago'; --label-3: 'Total'; --label-4: 'Estado'; --label-5: 'Acciones';">
+                  <thead>
+                    <tr>
+                      <th scope="col">Folio / Fecha</th>
+                      <th scope="col">Tipo de pago</th>
+                      <th scope="col">Total</th>
+                      <th scope="col">Estado</th>
+                      <th scope="col">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-rep-ventas"></tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Diálogo Modal POS: Calculadora Cantidad / Peso (kg) ↔ Monto ($) -->
+  <dialog id="dialog-pos-cantidad" class="app-dialog" closedby="any" aria-labelledby="pos-calc-title">
+    <form method="dialog" class="dialog-form" id="form-pos-cantidad">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="pos-calc-title">Agregar a la venta</h1>
+        <button type="submit" value="cancel" formnovalidate class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+
+      <div class="dialog-body">
+        <fieldset class="radio-fieldset" id="pos-calc-modalidad-group">
+          <legend>¿Cómo lo lleva el cliente?</legend>
+          <div class="radio-cards">
+            <label class="radio-card" for="pos-calc-mod-pieza">
+              <input type="radio" id="pos-calc-mod-pieza" name="pos_calc_mod" value="pieza">
+              <span>Por pieza</span>
+            </label>
+            <label class="radio-card" for="pos-calc-mod-peso">
+              <input type="radio" id="pos-calc-mod-peso" name="pos_calc_mod" value="peso" checked>
+              <span>Por peso (kg / $)</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="form-grid">
+          <div class="field-group" id="pos-calc-importe-group">
+            <label for="pos-calc-importe" class="field-label">Importe solicitado en pesos ($)</label>
+            <span class="field-hint">Ej. "Dame $25" calcula los gramos exactos.</span>
+            <input type="number" id="pos-calc-importe" class="field-input" min="0.01" step="0.01" inputmode="decimal">
+          </div>
+
+          <div class="field-group">
+            <label for="pos-calc-cantidad" class="field-label" id="pos-calc-cantidad-label">Peso en kilogramos (kg)</label>
+            <span class="field-hint">Ej. 0.250 para un cuarto, 0.500 medio kilo.</span>
+            <input type="number" id="pos-calc-cantidad" class="field-input" min="0.001" step="0.001" inputmode="decimal" required>
+          </div>
+        </div>
+
+        <div id="pos-calc-weight-presets" class="quick-chips">
+          <button type="button" class="chip-btn" data-preset-kg="0.250">250 g</button>
+          <button type="button" class="chip-btn" data-preset-kg="0.500">500 g</button>
+          <button type="button" class="chip-btn" data-preset-kg="1.000">1 kg</button>
+          <button type="button" class="chip-btn" data-preset-mxn="20">$20</button>
+          <button type="button" class="chip-btn" data-preset-mxn="35">$35</button>
+          <button type="button" class="chip-btn" data-preset-mxn="50">$50</button>
+        </div>
+
+        <div class="field-group">
+          <label for="pos-calc-precio" class="field-label">Precio unitario aplicado ($)</label>
+          <span class="field-hint">Sugerido según la fecha de venta (editable si hubo precio especial).</span>
+          <input type="number" id="pos-calc-precio" class="field-input" min="0.01" step="0.01" inputmode="decimal" required>
+        </div>
+
+        <output id="pos-calc-summary" class="stock-preview-banner">Se cobrará: $0.00</output>
+      </div>
+
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" formnovalidate class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="save" class="btn btn-accent">Guardar en la cuenta</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal POS: Escáner rápido con cámara hacia el carrito -->
+  <dialog id="dialog-pos-camara" class="app-dialog" closedby="any" aria-labelledby="pos-cam-title">
+    <form method="dialog" class="dialog-form">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="pos-cam-title">Escanear producto para la venta</h1>
+        <button type="submit" value="close" class="btn-icon-close" aria-label="Cerrar cámara">×</button>
+      </header>
+      <div class="dialog-body">
+        <div class="field-group" id="pos-cam-select-wrap" hidden>
+          <label for="pos-select-camera-device" class="field-label">Cámara</label>
+          <select id="pos-select-camera-device" class="field-select"></select>
+        </div>
+        <div class="camera-stage" style="margin-block-start: 0;">
+          <video id="pos-camera-video" playsinline muted width="640" height="400"></video>
+          <div class="camera-guide-frame" aria-hidden="true"></div>
+          <p id="pos-camera-status" class="camera-status">Iniciando cámara...</p>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="close" class="btn btn-ghost">Cerrar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal Fiados: Alta / Edición de Persona -->
+  <dialog id="dialog-cliente" class="app-dialog" closedby="any" aria-labelledby="cliente-dialog-title">
+    <form method="dialog" class="dialog-form" id="form-cliente">
+      <input type="hidden" id="cli-id">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="cliente-dialog-title">Registrar persona para fiado</h1>
+        <button type="submit" value="cancel" formnovalidate class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+      <div class="dialog-body">
+        <div class="field-group">
+          <label for="cli-nombre" class="field-label">Nombre completo o apodo <span class="req-mark" aria-hidden="true">*</span></label>
+          <input type="text" id="cli-nombre" class="field-input" maxlength="120" required autocomplete="name" placeholder="Ej. Doña María López">
+        </div>
+        <div class="field-group">
+          <label for="cli-referencia" class="field-label">Referencia o dirección (opcional)</label>
+          <input type="text" id="cli-referencia" class="field-input" maxlength="100" placeholder="Ej. Casa portón blanco frente a escuela">
+        </div>
+        <div class="form-grid">
+          <div class="field-group">
+            <label for="cli-telefono" class="field-label">Teléfono (opcional)</label>
+            <input type="tel" id="cli-telefono" class="field-input" maxlength="30" autocomplete="tel" inputmode="tel">
+          </div>
+          <div class="field-group">
+            <label for="cli-limite" class="field-label">Límite sugerido ($) (opcional)</label>
+            <input type="number" id="cli-limite" class="field-input" min="0" step="0.01" inputmode="decimal" placeholder="Sin límite">
+          </div>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" formnovalidate class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="save" class="btn btn-primary">Guardar persona</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal Fiados: Registrar Abono en Efectivo -->
+  <dialog id="dialog-abono" class="app-dialog" closedby="any" aria-labelledby="abono-dialog-title">
+    <form method="dialog" class="dialog-form" id="form-abono">
+      <input type="hidden" id="abono-cliente-id">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="abono-dialog-title">Registrar abono</h1>
+        <button type="submit" value="cancel" formnovalidate class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+      <div class="dialog-body">
+        <p class="dialog-copy">Saldo pendiente actual: <strong id="abono-deuda-actual">$0.00</strong></p>
+
+        <div class="field-group">
+          <label for="abono-monto" class="field-label">Monto recibido en efectivo ($) <span class="req-mark" aria-hidden="true">*</span></label>
+          <div class="scanner-input-row">
+            <input type="number" id="abono-monto" class="field-input" min="0.01" step="0.01" inputmode="decimal" required>
+            <button type="button" class="btn btn-tonal btn-sm" id="btn-abono-liquidar-todo">Liquidar total</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="abono-notas" class="field-label">Nota opcional</label>
+          <input type="text" id="abono-notas" class="field-input" maxlength="160" placeholder="Ej. Mandó pago con su hijo...">
+        </div>
+
+        <output id="abono-preview-banner" class="stock-preview-banner">Saldo restante: $0.00</output>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" formnovalidate class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="save" class="btn btn-accent">Confirmar abono</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal Fiados: Estado de Cuenta Detallado -->
+  <dialog id="dialog-estado-cuenta" class="app-dialog app-dialog-wide" closedby="any" aria-labelledby="estado-cuenta-title">
+    <form method="dialog" class="dialog-form">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="estado-cuenta-title">Estado de cuenta</h1>
+        <button type="submit" value="close" class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+      <div class="dialog-body">
+        <div class="pos-total-banner">
+          <span class="pos-total-label">Saldo pendiente actual</span>
+          <strong class="pos-total-value" id="estado-cuenta-saldo">$0.00</strong>
+        </div>
+
+        <div>
+          <h2 class="card-title" style="margin-block-end: 0.5rem;">Compras fiadas (precios históricos por fecha)</h2>
+          <div id="estado-cuenta-ventas-list" class="view-stack" style="max-block-size: 15rem; overflow-y: auto;"></div>
+        </div>
+
+        <div>
+          <h2 class="card-title" style="margin-block-end: 0.5rem;">Abonos recibidos</h2>
+          <div class="table-wrapper" tabindex="0" role="region" aria-label="Historial de abonos">
+            <table class="data-table" style="--label-2: 'Monto'; --label-3: 'Nota';">
+              <thead>
+                <tr>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Monto</th>
+                  <th scope="col">Nota</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-estado-abonos"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <button type="button" class="btn btn-accent" id="btn-estado-registrar-abono">Registrar abono</button>
+        <button type="submit" value="close" class="btn btn-primary">Cerrar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal Reportes: Detalle de Ticket Histórico -->
+  <dialog id="dialog-detalle-venta" class="app-dialog app-dialog-wide" closedby="any" aria-labelledby="detalle-venta-title">
+    <form method="dialog" class="dialog-form">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="detalle-venta-title">Detalle de Ticket</h1>
+        <button type="submit" value="close" class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+      <div class="dialog-body">
+        <p class="dialog-copy" id="detalle-venta-meta"></p>
+        <div class="table-wrapper" tabindex="0" role="region" aria-label="Artículos del ticket">
+          <table class="data-table" style="--label-2: 'Cantidad'; --label-3: 'Precio histórico'; --label-4: 'Subtotal';">
+            <thead>
+              <tr>
+                <th scope="col">Producto</th>
+                <th scope="col">Cantidad</th>
+                <th scope="col">Precio histórico</th>
+                <th scope="col">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-detalle-venta"></tbody>
+          </table>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="close" class="btn btn-primary">Cerrar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal Reportes: Confirmar Cancelación de Venta -->
+  <dialog id="dialog-cancelar-venta" class="app-dialog" closedby="closerequest" aria-labelledby="cancelar-venta-title">
+    <form method="dialog" class="dialog-form">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="cancelar-venta-title">¿Cancelar esta venta?</h1>
+        <button type="submit" value="keep" class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+      <div class="dialog-body">
+        <p class="dialog-copy" id="cancelar-venta-msg"></p>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="keep" class="btn btn-ghost" autofocus>Conservar venta</button>
+        <button type="submit" value="confirm_cancel" class="btn btn-danger">Sí, cancelar venta</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal: Alta y Edición de Producto (Pieza | Peso | Ambos) -->
+  <dialog id="dialog-producto" class="app-dialog app-dialog-wide" closedby="closerequest" aria-labelledby="producto-dialog-title">
+    <form method="dialog" class="dialog-form" id="form-producto">
+      <input type="hidden" id="prod-id" name="id">
+
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="producto-dialog-title">Registrar nuevo producto</h1>
+        <button type="submit" value="cancel" formnovalidate class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+
+      <div class="dialog-body">
+        <div class="form-grid">
+          <div class="field-group">
+            <label for="prod-nombre" class="field-label">Nombre del producto <span class="req-mark" aria-hidden="true">*</span></label>
+            <input type="text" id="prod-nombre" name="nombre" class="field-input" maxlength="150" required placeholder="Ej. Queso Oaxaca o Refresco 600ml">
+            <div class="error-msg"><span role="img" aria-label="Error">❌</span> Escribe el nombre del producto.</div>
+          </div>
+
+          <div class="field-group">
+            <label for="prod-categoria" class="field-label">Categoría</label>
+            <select id="prod-categoria" name="categoria" class="field-select">
+              <option value="General">General</option>
+              <option value="Abarrotes">Abarrotes</option>
+              <option value="Bebidas">Bebidas</option>
+              <option value="Cremería y Salchichonería">Cremería y Salchichonería</option>
+              <option value="Frutas y Verduras">Frutas y Verduras</option>
+              <option value="Dulcería y Botanas">Dulcería y Botanas</option>
+              <option value="Panadería y Tortillería">Panadería y Tortillería</option>
+              <option value="Limpieza e Higiene">Limpieza e Higiene</option>
+              <option value="__nueva__">+ Agregar nueva categoría...</option>
+            </select>
+            <div id="group-nueva-categoria" style="margin-block-start: 0.4rem;" hidden>
+              <label for="prod-categoria-nueva" class="visually-hidden">Nombre de la nueva categoría</label>
+              <input
+                type="text"
+                id="prod-categoria-nueva"
+                class="field-input"
+                maxlength="80"
+                placeholder="Escribe el nombre de la nueva categoría..."
+              >
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="prod-codigo-barras" class="field-label">Código de barras (opcional para granel)</label>
+          <span id="barcode-hint" class="field-hint">Pasa el lector láser USB, escanéalo con la cámara o genera un código interno.</span>
+          <div class="scanner-input-row">
+            <input
+              type="text"
+              id="prod-codigo-barras"
+              name="codigo_barras"
+              class="field-input"
+              maxlength="64"
+              aria-describedby="barcode-hint"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+            >
+            <button type="button" class="btn btn-primary btn-sm" id="btn-prod-camara" aria-pressed="false">
+              Escanear cámara
+            </button>
+            <button type="button" class="btn btn-tonal btn-sm" id="btn-generar-codigo">Generar código</button>
+          </div>
+
+          <div id="prod-camera-wrap" hidden>
+            <div class="toolbar-actions" style="margin-block-start: 0.55rem;">
+              <select
+                id="prod-select-camera-device"
+                class="field-select"
+                aria-label="Seleccionar cámara para producto"
+                style="inline-size: auto; min-inline-size: 13rem;"
+                hidden
+              ></select>
+            </div>
+            <div class="camera-stage">
+              <video id="prod-camera-video" playsinline muted width="640" height="360"></video>
+              <div class="camera-guide-frame" aria-hidden="true"></div>
+              <p id="prod-camera-status" class="camera-status">Iniciando cámara...</p>
+            </div>
+          </div>
+        </div>
+
+        <fieldset class="radio-fieldset">
+          <legend>¿Cómo se vende este producto?</legend>
+          <div class="radio-cards">
+            <label class="radio-card" for="tipo-venta-pieza">
+              <input type="radio" id="tipo-venta-pieza" name="tipo_venta" value="pieza" checked>
+              <span>Por pieza</span>
+            </label>
+            <label class="radio-card" for="tipo-venta-peso">
+              <input type="radio" id="tipo-venta-peso" name="tipo_venta" value="peso">
+              <span>Por peso (kg)</span>
+            </label>
+            <label class="radio-card" for="tipo-venta-ambos">
+              <input type="radio" id="tipo-venta-ambos" name="tipo_venta" value="ambos">
+              <span>Ambos (pieza y kg)</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="form-grid">
+          <div class="field-group" id="group-precio-pieza">
+            <label for="prod-precio-pieza" class="field-label">Precio de venta por pieza ($) <span class="req-mark" aria-hidden="true">*</span></label>
+            <input type="number" id="prod-precio-pieza" name="precio_pieza" class="field-input" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00">
+            <div class="error-msg"><span role="img" aria-label="Error">❌</span> Indica un precio por pieza válido.</div>
+          </div>
+
+          <div class="field-group" id="group-precio-kilo" hidden>
+            <label for="prod-precio-kilo" class="field-label">Precio de venta por kilo ($) <span class="req-mark" aria-hidden="true">*</span></label>
+            <input type="number" id="prod-precio-kilo" name="precio_kilo" class="field-input" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00">
+            <div class="error-msg"><span role="img" aria-label="Error">❌</span> Indica un precio por kilo válido.</div>
+          </div>
+
+          <div class="field-group">
+            <label for="prod-costo" class="field-label">Costo de compra ($) (opcional)</label>
+            <input type="number" id="prod-costo" name="costo_actual" class="field-input" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+          </div>
+        </div>
+
+        <div class="form-grid" id="group-conversion-ambos" hidden>
+          <div class="field-group">
+            <label for="prod-unidad-inventario" class="field-label">Unidad en que controlas tu inventario</label>
+            <select id="prod-unidad-inventario" name="unidad_inventario" class="field-select">
+              <option value="kg">Kilogramos (kg)</option>
+              <option value="pieza">Piezas</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="prod-piezas-por-kilo" class="field-label">Equivalencia: piezas por cada kilo</label>
+            <span id="ppk-hint" class="field-hint">Ej. 16 huevos por kg o 20 salchichas por kg para descontar stock exacto.</span>
+            <input type="number" id="prod-piezas-por-kilo" name="piezas_por_kilo" class="field-input" min="0.001" step="0.001" inputmode="decimal" aria-describedby="ppk-hint" placeholder="Ej. 20">
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field-group" id="group-stock-inicial">
+            <label for="prod-stock-inicial" class="field-label">Existencia inicial (<span class="js-stock-unit-label">piezas</span>)</label>
+            <input type="number" id="prod-stock-inicial" name="stock_inicial" class="field-input" step="0.001" inputmode="decimal" value="0">
+          </div>
+
+          <div class="field-group">
+            <label for="prod-stock-minimo" class="field-label">Alerta de stock mínimo (<span class="js-stock-unit-label">piezas</span>)</label>
+            <input type="number" id="prod-stock-minimo" name="stock_minimo" class="field-input" min="0" step="0.001" inputmode="decimal" value="2">
+          </div>
+        </div>
+
+        <p id="edit-stock-readonly-note" class="stock-preview-banner" hidden></p>
+      </div>
+
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" formnovalidate class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="save" class="btn btn-primary">Guardar producto</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal: Entradas y Ajustes de Inventario -->
+  <dialog id="dialog-inventario" class="app-dialog" closedby="any" aria-labelledby="inv-dialog-title">
+    <form method="dialog" class="dialog-form" id="form-inventario">
+      <input type="hidden" id="inv-producto-id" name="producto_id">
+
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="inv-dialog-title">Ajustar inventario</h1>
+        <button type="submit" value="cancel" formnovalidate class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+
+      <div class="dialog-body">
+        <p class="dialog-copy">Existencia actual registrada: <strong id="inv-current-stock">0</strong></p>
+
+        <fieldset class="radio-fieldset">
+          <legend>Tipo de movimiento</legend>
+          <div class="radio-cards">
+            <label class="radio-card" for="modo-inv-entrada">
+              <input type="radio" id="modo-inv-entrada" name="modo_movimiento" value="entrada" checked>
+              <span>+ Entrada</span>
+            </label>
+            <label class="radio-card" for="modo-inv-salida">
+              <input type="radio" id="modo-inv-salida" name="modo_movimiento" value="salida">
+              <span>- Merma / Salida</span>
+            </label>
+            <label class="radio-card" for="modo-inv-conteo">
+              <input type="radio" id="modo-inv-conteo" name="modo_movimiento" value="conteo">
+              <span>= Conteo exacto</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="field-group">
+          <label for="inv-cantidad" class="field-label">Cantidad <span class="req-mark" aria-hidden="true">*</span></label>
+          <input type="number" id="inv-cantidad" name="cantidad" class="field-input" min="0" step="0.001" inputmode="decimal" required>
+        </div>
+
+        <div class="field-group">
+          <label for="inv-motivo" class="field-label">Nota o proveedor (opcional)</label>
+          <input type="text" id="inv-motivo" name="motivo" class="field-input" maxlength="140" placeholder="Ej. Surtido proveedor, conteo de turno...">
+        </div>
+
+        <output id="inv-preview-banner" class="stock-preview-banner">Existencia resultante: —</output>
+      </div>
+
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" formnovalidate class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="save" class="btn btn-primary">Aplicar movimiento</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal: Historial de Precios por Fecha -->
+  <dialog id="dialog-historial-precios" class="app-dialog app-dialog-wide" closedby="any" aria-labelledby="historial-dialog-title">
+    <form method="dialog" class="dialog-form">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="historial-dialog-title">Historial de precios</h1>
+        <button type="submit" value="close" class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+
+      <div class="dialog-body">
+        <p class="dialog-copy">Cada actualización de precio conserva la vigencia anterior para que los tickets y reportes históricos nunca se alteren.</p>
+
+        <div class="table-wrapper" tabindex="0" role="region" aria-label="Bitácora de precios por fecha">
+          <table class="data-table data-table-history">
+            <thead>
+              <tr>
+                <th scope="col">Tipo</th>
+                <th scope="col">Precio</th>
+                <th scope="col">Vigente desde</th>
+                <th scope="col">Vigente hasta</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-historial-precios"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <footer class="dialog-footer">
+        <button type="submit" value="close" class="btn btn-primary">Cerrar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal Nativo: Renombrar cuenta abierta -->
+  <dialog id="dialog-rename-sale" class="app-dialog" closedby="any" aria-labelledby="rename-dialog-title">
+    <form method="dialog" class="dialog-form" id="form-rename-sale">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="rename-dialog-title">Renombrar cuenta abierta</h1>
+        <button type="submit" value="cancel" formnovalidate class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+
+      <div class="dialog-body">
+        <div class="field-group">
+          <label for="input-sale-name" class="field-label">Nombre o referencia del cliente</label>
+          <p id="sale-name-hint" class="field-hint">Ejemplo: Mostrador 2, Señora Lupita o Mesa 1.</p>
+          <input
+            type="text"
+            id="input-sale-name"
+            name="sale_name"
+            class="field-input"
+            maxlength="60"
+            aria-describedby="sale-name-hint"
+            required
+            autofocus
+          >
+        </div>
+      </div>
+
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" formnovalidate class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="save" class="btn btn-primary">Guardar nombre</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal Nativo: Confirmar descarte de cuenta abierta -->
+  <dialog id="dialog-confirm-discard" class="app-dialog" closedby="closerequest" aria-labelledby="discard-dialog-title">
+    <form method="dialog" class="dialog-form">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="discard-dialog-title">¿Descartar cuenta abierta?</h1>
+        <button type="submit" value="cancel" class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+
+      <div class="dialog-body">
+        <p class="dialog-copy" id="discard-dialog-message">Se cerrará esta cuenta en espera y se quitarán los artículos que tenga capturados.</p>
+      </div>
+
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" class="btn btn-ghost" autofocus>Conservar cuenta</button>
+        <button type="submit" value="discard" class="btn btn-danger">Descartar cuenta</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Región de Notificaciones Toast (Top Layer Popover manual) y anunciador accesible -->
+  <div id="toast-region" class="toast-region" role="region" aria-label="Notificaciones"></div>
+  <p class="visually-hidden">Avisos del sistema</p>
+  <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./assets/js/app.js"></script>
+</body>
+</html>

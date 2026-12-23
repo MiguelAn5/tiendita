@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: tiendita
+    runtime: docker
+    plan: free
+    healthCheckPath: /index.html
+    envVars:
+      - key: TIENDITA_DB_HOST
+        sync: false
+      - key: TIENDITA_DB_PORT
+        value: "3306"
+      - key: TIENDITA_DB_NAME
+        value: "tiendita_db"
+      - key: TIENDITA_DB_USER
+        sync: false
+      - key: TIENDITA_DB_PASS
+        sync: false
+      - key: TIENDITA_DB_SSL
+        value: "true"
+      - key: TIENDITA_ACCESS_PIN
+        sync: false

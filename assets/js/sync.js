@@ -1,0 +1,236 @@
+/**
+ * Motor de sincronización bidireccional (Push sync_queue -> Pull incremental desde ./api/sync.php).
+ */
+
+import {
+  getPendingSyncOps,
+  deleteRecord,
+  putRecord,
+  getMeta,
+  applyServerPull,
+  countStore
+} from './db.js';
+
+let isSyncing = false;
+const statusListeners = new Set();
+const dataListeners = new Set();
+
+let currentStatus = {
+  state: navigator.onLine ? 'online' : 'offline',
+  pendingCount: 0,
+  lastSync: null,
+  message: navigator.onLine ? 'En línea' : 'Sin conexión · Modo Offline'
+};
+
+function emitStatus(patch) {
+  currentStatus = { ...currentStatus, ...patch };
+  for (const cb of statusListeners) {
+    try {
+      cb(currentStatus);
+    } catch (_) {
+      // Ignorar errores en listeners de UI
+    }
+  }
+}
+
+function emitDataUpdated() {
+  for (const cb of dataListeners) {
+    try {
+      cb();
+    } catch (_) {
+      // Ignorar errores en listeners de UI
+    }
+  }
+}
+
+export function onSyncStatusChange(callback) {
+  statusListeners.add(callback);
+  callback(currentStatus);
+  return () => statusListeners.delete(callback);
+}
+
+export function onSyncDataUpdated(callback) {
+  dataListeners.add(callback);
+  return () => dataListeners.delete(callback);
+}
+
+export async function refreshPendingBadge() {
+  const pendingCount = await countStore('sync_queue');
+  const lastSync = await getMeta('last_sync_since', null);
+
+  if (!navigator.onLine) {
+    emitStatus({
+      state: 'offline',
+      pendingCount,
+      lastSync,
+      message: pendingCount > 0
+        ? `Offline · ${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}`
+        : 'Sin conexión · Modo Offline'
+    });
+    return currentStatus;
+  }
+
+  if (pendingCount > 0 && !isSyncing) {
+    emitStatus({
+      state: 'pending',
+      pendingCount,
+      lastSync,
+      message: `${pendingCount} cambio${pendingCount === 1 ? '' : 's'} por sincronizar`
+    });
+  } else if (!isSyncing) {
+    emitStatus({
+      state: 'online',
+      pendingCount: 0,
+      lastSync,
+      message: 'En línea · Sincronizado'
+    });
+  }
+  return currentStatus;
+}
+
+export async function syncNow({ forceFull = false } = {}) {
+  if (isSyncing) return { ok: false, skipped: true };
+
+  const pendingOps = await getPendingSyncOps();
+  if (!navigator.onLine) {
+    await refreshPendingBadge();
+    return { ok: false, offline: true };
+  }
+
+  isSyncing = true;
+  emitStatus({
+    state: 'syncing',
+    pendingCount: pendingOps.length,
+    message: pendingOps.length > 0
+      ? `Sincronizando ${pendingOps.length} cambio${pendingOps.length === 1 ? '' : 's'}...`
+      : 'Actualizando datos...'
+  });
+
+  try {
+    const since = forceFull ? '' : (await getMeta('last_sync_since', '')) || '';
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(12000)
+      : undefined;
+
+    const response = await fetch('./api/sync.php', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      signal,
+      body: JSON.stringify({
+        since,
+        operaciones: pendingOps.map((op) => ({
+          op_id: op.op_id,
+          tipo: op.tipo,
+          payload: op.payload
+        }))
+      })
+    });
+
+    if (response.status === 401) {
+      isSyncing = false;
+      window.dispatchEvent(new CustomEvent('tiendita:auth-required'));
+      return { ok: false, authRequired: true };
+    }
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data || !data.ok) {
+      throw new Error(data?.error || 'Respuesta inválida del servidor');
+    }
+
+    let failedOps = 0;
+    for (const res of data.push_results || []) {
+      if (res.ok) {
+        await deleteRecord('sync_queue', res.op_id);
+      } else {
+        failedOps++;
+        const original = pendingOps.find((o) => o.op_id === res.op_id);
+        if (original) {
+          await putRecord('sync_queue', {
+            ...original,
+            intentos: (original.intentos || 0) + 1,
+            ultimo_error: res.error || 'Error al sincronizar operación'
+          });
+        }
+      }
+    }
+
+    const remainingPending = await countStore('sync_queue');
+    if (remainingPending === 0) {
+      await applyServerPull(data);
+    }
+
+    isSyncing = false;
+
+    if (failedOps > 0) {
+      emitStatus({
+        state: 'error',
+        pendingCount: remainingPending,
+        lastSync: data.server_time || currentStatus.lastSync,
+        message: `Atención: ${failedOps} operación con error`
+      });
+    } else {
+      emitStatus({
+        state: 'online',
+        pendingCount: 0,
+        lastSync: data.server_time,
+        message: 'En línea · Sincronizado'
+      });
+    }
+
+    emitDataUpdated();
+    return { ok: true, data };
+  } catch (err) {
+    isSyncing = false;
+    const remainingPending = await countStore('sync_queue');
+    const isTimeout = err instanceof DOMException && err.name === 'TimeoutError';
+    const isOfflineLike = !navigator.onLine || err instanceof TypeError || isTimeout;
+
+    emitStatus({
+      state: isOfflineLike ? 'offline' : 'error',
+      pendingCount: remainingPending,
+      message: isOfflineLike
+        ? (remainingPending > 0 ? `Offline · ${remainingPending} pendiente(s)` : 'Sin conexión · Modo Offline')
+        : `Sin conexión al servidor (${remainingPending} pend.)`
+    });
+    return {
+      ok: false,
+      error: isTimeout ? 'Tiempo de espera agotado al conectar con el servidor' : err.message
+    };
+  }
+}
+
+export function initSyncLifecycle() {
+  const isLocked = () => {
+    const lockEl = document.getElementById('auth-lock-screen');
+    return Boolean(lockEl && !lockEl.hidden);
+  };
+
+  window.addEventListener('online', () => {
+    if (!isLocked()) syncNow();
+  });
+
+  window.addEventListener('offline', () => {
+    if (!isLocked()) refreshPendingBadge();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine && !isLocked()) {
+      syncNow();
+    }
+  });
+
+  setInterval(() => {
+    if (navigator.onLine && document.visibilityState === 'visible' && !isLocked()) {
+      syncNow();
+    }
+  }, 45000);
+
+  refreshPendingBadge();
+}

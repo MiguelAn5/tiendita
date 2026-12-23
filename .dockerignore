@@ -1,0 +1,12 @@
+.git
+.gitignore
+.dockerignore
+.agents
+AGENTS.md
+tests
+render.yaml
+*.log
+.env
+.env.*
+.vscode
+.idea

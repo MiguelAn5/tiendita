@@ -1,0 +1,19 @@
+{
+  "name": "Tiendita — Punto de Venta e Inventario",
+  "short_name": "Tiendita",
+  "description": "Punto de venta, verificador de precios, inventario y control de fiados online y offline.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eff6ff",
+  "theme_color": "#1d4ed8",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./assets/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
