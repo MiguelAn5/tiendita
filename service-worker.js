@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tiendita-shell-v14';
+const CACHE_NAME = 'tiendita-shell-v22';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -51,19 +51,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Estrategia Network-First con respaldo instantáneo en caché Offline:
+  // En línea sirve siempre los archivos más recientes (ideal tras despliegues en Render)
+  // y sin internet responde desde Cache Storage sin fallar.
   event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      const networkFetch = fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && url.origin === self.location.origin) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          }
-          return networkResponse;
-        })
-        .catch(() => cachedResponse || caches.match('./index.html'));
-
-      return cachedResponse || networkFetch;
-    })
+    fetch(request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200 && url.origin === self.location.origin) {
+          const clone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+        }
+        return networkResponse;
+      })
+      .catch(() =>
+        caches.match(request).then((cachedResponse) => cachedResponse || caches.match('./index.html'))
+      )
   );
 });

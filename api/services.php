@@ -287,6 +287,7 @@ function producto_upsert(PDO $pdo, array $data): array
         if ($ownTx) {
             $pdo->commit();
         }
+        rotate_sync_state();
         return producto_obtener($pdo, $id, true);
     } catch (Throwable $e) {
         if ($ownTx && $pdo->inTransaction()) {
@@ -365,6 +366,7 @@ function inventario_aplicar_movimiento(PDO $pdo, array $data): array
         if ($ownTx) {
             $pdo->commit();
         }
+        rotate_sync_state();
         return [
             'duplicate_ignored' => false,
             'movimiento_id'     => $id,
@@ -437,7 +439,89 @@ function cliente_upsert(PDO $pdo, array $data): array
         ]);
     }
 
+    rotate_sync_state();
     return cliente_obtener($pdo, $id);
+}
+
+/**
+ * Registra un adeudo previo al sistema (saldo inicial de libreta) de forma idempotente (UUID),
+ * sin afectar inventario ni inflar las ventas del día en reportes.
+ */
+function cargo_fiado_registrar(PDO $pdo, array $data): array
+{
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) {
+        $pdo->beginTransaction();
+    }
+
+    try {
+        $id = normalize_uuid($data['id'] ?? null);
+        $clienteId = normalize_uuid($data['cliente_id'] ?? '');
+
+        $chk = $pdo->prepare('SELECT * FROM cargos_fiado WHERE id = :id LIMIT 1');
+        $chk->execute([':id' => $id]);
+        $existingCargo = $chk->fetch();
+        if ($existingCargo) {
+            if ($ownTx) {
+                $pdo->commit();
+            }
+            return [
+                'duplicate_ignored' => true,
+                'cargo'             => $existingCargo,
+                'cliente'           => cliente_obtener($pdo, $clienteId),
+            ];
+        }
+
+        $cStmt = $pdo->prepare('SELECT * FROM clientes WHERE id = :id FOR UPDATE');
+        $cStmt->execute([':id' => $clienteId]);
+        $cliente = $cStmt->fetch();
+        if (!$cliente) {
+            throw new InvalidArgumentException('El cliente indicado no existe.');
+        }
+
+        $monto = round_money($data['monto'] ?? 0);
+        if ((float) $monto <= 0) {
+            throw new InvalidArgumentException('El monto del adeudo previo debe ser mayor a $0.00.');
+        }
+
+        $concepto = trim((string) ($data['concepto'] ?? '')) ?: 'Adeudo anterior al sistema';
+        $fecha = normalize_datetime($data['fecha'] ?? null);
+        $dispositivo = trim((string) ($data['dispositivo_origen'] ?? 'local')) ?: 'local';
+
+        $ins = $pdo->prepare(
+            'INSERT INTO cargos_fiado (id, cliente_id, monto, saldo_pendiente, concepto, fecha, dispositivo_origen)
+             VALUES (:id, :cid, :monto, :saldo, :concepto, :fecha, :disp)'
+        );
+        $ins->execute([
+            ':id'       => $id,
+            ':cid'      => $clienteId,
+            ':monto'    => $monto,
+            ':saldo'    => $monto,
+            ':concepto' => $concepto,
+            ':fecha'    => $fecha,
+            ':disp'     => $dispositivo,
+        ]);
+
+        $pdo->prepare('UPDATE clientes SET saldo_pendiente = saldo_pendiente + :monto WHERE id = :cid')
+            ->execute([':monto' => $monto, ':cid' => $clienteId]);
+
+        if ($ownTx) {
+            $pdo->commit();
+        }
+        rotate_sync_state();
+
+        $chk->execute([':id' => $id]);
+        return [
+            'duplicate_ignored' => false,
+            'cargo'             => $chk->fetch(),
+            'cliente'           => cliente_obtener($pdo, $clienteId),
+        ];
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 }
 
 /**
@@ -505,50 +589,93 @@ function abono_registrar(PDO $pdo, array $data): array
         $pdo->prepare('UPDATE clientes SET saldo_pendiente = saldo_pendiente - :monto WHERE id = :cid')
             ->execute([':monto' => $monto, ':cid' => $clienteId]);
 
-        // Aplicar abono a una venta específica o en orden FIFO sobre las ventas pendientes del cliente
+        // Aplicar abono a una venta específica o en orden FIFO cronológico (adeudos previos + ventas fiadas)
         $restante = (float) $monto;
         if ($ventaId !== null) {
             $vStmt = $pdo->prepare(
-                "SELECT id, saldo_pendiente FROM ventas WHERE id = :vid AND cliente_id = :cid AND estado <> 'cancelada' FOR UPDATE"
+                "SELECT id, saldo_pendiente, fecha_venta AS fecha_orden, created_at
+                 FROM ventas
+                 WHERE id = :vid AND cliente_id = :cid AND estado <> 'cancelada'
+                 FOR UPDATE"
             );
             $vStmt->execute([':vid' => $ventaId, ':cid' => $clienteId]);
-            $ventasPendientes = $vStmt->fetchAll();
+            $deudasPendientes = [];
+            foreach ($vStmt->fetchAll() as $vp) {
+                $deudasPendientes[] = ['origen' => 'venta', 'row' => $vp];
+            }
         } else {
+            $cfStmt = $pdo->prepare(
+                'SELECT id, saldo_pendiente, fecha AS fecha_orden, created_at
+                 FROM cargos_fiado
+                 WHERE cliente_id = :cid AND saldo_pendiente > 0
+                 ORDER BY fecha ASC, created_at ASC
+                 FOR UPDATE'
+            );
+            $cfStmt->execute([':cid' => $clienteId]);
+
             $vStmt = $pdo->prepare(
-                "SELECT id, saldo_pendiente
+                "SELECT id, saldo_pendiente, fecha_venta AS fecha_orden, created_at
                  FROM ventas
                  WHERE cliente_id = :cid AND estado = 'pendiente_pago' AND saldo_pendiente > 0
                  ORDER BY fecha_venta ASC, created_at ASC
                  FOR UPDATE"
             );
             $vStmt->execute([':cid' => $clienteId]);
-            $ventasPendientes = $vStmt->fetchAll();
+
+            $deudasPendientes = [];
+            foreach ($cfStmt->fetchAll() as $cf) {
+                $deudasPendientes[] = ['origen' => 'cargo', 'row' => $cf];
+            }
+            foreach ($vStmt->fetchAll() as $vp) {
+                $deudasPendientes[] = ['origen' => 'venta', 'row' => $vp];
+            }
+
+            usort($deudasPendientes, static function (array $a, array $b): int {
+                $cmp = strcmp((string) $a['row']['fecha_orden'], (string) $b['row']['fecha_orden']);
+                if ($cmp !== 0) {
+                    return $cmp;
+                }
+                if ($a['origen'] !== $b['origen']) {
+                    return $a['origen'] === 'cargo' ? -1 : 1;
+                }
+                return strcmp((string) $a['row']['created_at'], (string) $b['row']['created_at']);
+            });
         }
 
-        foreach ($ventasPendientes as $vp) {
+        foreach ($deudasPendientes as $itemDeuda) {
             if ($restante <= 0.0001) {
                 break;
             }
-            $saldoVenta = (float) $vp['saldo_pendiente'];
-            if ($saldoVenta <= 0) {
+            $entry = $itemDeuda['row'];
+            $saldoDeuda = (float) $entry['saldo_pendiente'];
+            if ($saldoDeuda <= 0) {
                 continue;
             }
-            $aplicar = min($restante, $saldoVenta);
-            $nuevoSaldo = round($saldoVenta - $aplicar, 2);
-            $nuevoEstado = $nuevoSaldo <= 0.00 ? 'completada' : 'pendiente_pago';
+            $aplicar = min($restante, $saldoDeuda);
+            $nuevoSaldo = round($saldoDeuda - $aplicar, 2);
 
-            $pdo->prepare(
-                'UPDATE ventas
-                 SET monto_pagado = monto_pagado + :aplicar,
-                     saldo_pendiente = :nuevo_saldo,
-                     estado = :estado
-                 WHERE id = :vid'
-            )->execute([
-                ':aplicar'     => number_format($aplicar, 2, '.', ''),
-                ':nuevo_saldo' => number_format($nuevoSaldo, 2, '.', ''),
-                ':estado'      => $nuevoEstado,
-                ':vid'         => $vp['id'],
-            ]);
+            if ($itemDeuda['origen'] === 'cargo') {
+                $pdo->prepare(
+                    'UPDATE cargos_fiado SET saldo_pendiente = :nuevo_saldo WHERE id = :cid_row'
+                )->execute([
+                    ':nuevo_saldo' => number_format($nuevoSaldo, 2, '.', ''),
+                    ':cid_row'     => $entry['id'],
+                ]);
+            } else {
+                $nuevoEstado = $nuevoSaldo <= 0.00 ? 'completada' : 'pendiente_pago';
+                $pdo->prepare(
+                    'UPDATE ventas
+                     SET monto_pagado = monto_pagado + :aplicar,
+                         saldo_pendiente = :nuevo_saldo,
+                         estado = :estado
+                     WHERE id = :vid'
+                )->execute([
+                    ':aplicar'     => number_format($aplicar, 2, '.', ''),
+                    ':nuevo_saldo' => number_format($nuevoSaldo, 2, '.', ''),
+                    ':estado'      => $nuevoEstado,
+                    ':vid'         => $entry['id'],
+                ]);
+            }
 
             $restante = round($restante - $aplicar, 2);
         }
@@ -556,6 +683,7 @@ function abono_registrar(PDO $pdo, array $data): array
         if ($ownTx) {
             $pdo->commit();
         }
+        rotate_sync_state();
 
         $chk->execute([':id' => $id]);
         return [
@@ -822,6 +950,7 @@ function venta_registrar(PDO $pdo, array $data): array
         if ($ownTx) {
             $pdo->commit();
         }
+        rotate_sync_state();
         return [
             'duplicate_ignored' => false,
             'venta'             => venta_obtener($pdo, $id),
@@ -900,6 +1029,7 @@ function venta_cancelar(PDO $pdo, string $ventaId, string $motivo = 'Cancelació
         if ($ownTx) {
             $pdo->commit();
         }
+        rotate_sync_state();
         return [
             'duplicate_ignored' => false,
             'venta'             => venta_obtener($pdo, $ventaId),
@@ -943,6 +1073,11 @@ function cliente_estado_cuenta(PDO $pdo, string $clienteId): array
         unset($v);
     }
 
+    $cfStmt = $pdo->prepare(
+        'SELECT * FROM cargos_fiado WHERE cliente_id = :cid ORDER BY fecha DESC, created_at DESC LIMIT 100'
+    );
+    $cfStmt->execute([':cid' => $clienteId]);
+
     $aStmt = $pdo->prepare(
         'SELECT * FROM abonos_fiado WHERE cliente_id = :cid ORDER BY fecha DESC, created_at DESC LIMIT 100'
     );
@@ -950,6 +1085,7 @@ function cliente_estado_cuenta(PDO $pdo, string $clienteId): array
 
     return [
         'cliente' => $cliente,
+        'cargos'  => $cfStmt->fetchAll(),
         'ventas'  => $ventas,
         'abonos'  => $aStmt->fetchAll(),
     ];

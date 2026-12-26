@@ -40,8 +40,18 @@ const DEFAULT_CATEGORIES = [
   'Limpieza e Higiene'
 ];
 
+const LS_PROD_PAGE_SIZE_KEY = 'tiendita_productos_page_size';
+const ALLOWED_PAGE_SIZES = [10, 20, 50, 100];
+
+function loadSavedProductsPageSize() {
+  const saved = Number(localStorage.getItem(LS_PROD_PAGE_SIZE_KEY) || '10');
+  return ALLOWED_PAGE_SIZES.includes(saved) ? saved : 10;
+}
+
 let allProducts = [];
 let filterLowStockOnly = false;
+let currentProductsPage = 1;
+let productsPageSize = loadSavedProductsPageSize();
 let currentVerifierProduct = null;
 let lastSearchedCode = '';
 const cameraScanner = createCameraScanner();
@@ -135,10 +145,113 @@ function getFilteredProducts() {
   });
 }
 
+function buildPaginationItems(current, total) {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages = [1];
+  if (current > 3) {
+    pages.push('...');
+  }
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  for (let p = start; p <= end; p++) {
+    pages.push(p);
+  }
+  if (current < total - 2) {
+    pages.push('...');
+  }
+  pages.push(total);
+  return pages;
+}
+
+function goToProductsPage(nextPage, { scrollTable = true } = {}) {
+  currentProductsPage = Math.max(1, nextPage);
+  renderProductsTable();
+
+  if (scrollTable) {
+    const anchor = document.getElementById('form-buscar-productos') || document.getElementById('productos-table-region');
+    if (anchor) {
+      const rect = anchor.getBoundingClientRect();
+      if (rect.top < 0 || rect.top > window.innerHeight * 0.6) {
+        anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }
+}
+
+function renderProductsPaginationBar({ totalItems, totalPages, startIdx, endIdx }) {
+  const nav = document.getElementById('productos-pagination');
+  if (!nav) return;
+
+  if (totalItems === 0) {
+    nav.hidden = true;
+    return;
+  }
+
+  nav.hidden = false;
+
+  const summaryEl = document.getElementById('productos-page-summary');
+  if (summaryEl) {
+    const noun = totalItems === 1 ? 'producto' : 'productos';
+    summaryEl.textContent = `Mostrando ${startIdx + 1}–${endIdx} de ${totalItems} ${noun}`;
+  }
+
+  const sizeSelect = document.getElementById('select-productos-page-size');
+  if (sizeSelect instanceof HTMLSelectElement) {
+    sizeSelect.value = String(productsPageSize);
+  }
+
+  const prevBtn = document.getElementById('btn-prod-page-prev');
+  const nextBtn = document.getElementById('btn-prod-page-next');
+  if (prevBtn instanceof HTMLButtonElement) {
+    prevBtn.disabled = currentProductsPage <= 1;
+  }
+  if (nextBtn instanceof HTMLButtonElement) {
+    nextBtn.disabled = currentProductsPage >= totalPages;
+  }
+
+  const compactEl = document.getElementById('productos-page-compact');
+  if (compactEl) {
+    compactEl.textContent = `Pág. ${currentProductsPage} / ${totalPages}`;
+  }
+
+  const pagesContainer = document.getElementById('productos-page-numbers');
+  if (pagesContainer) {
+    const tokens = buildPaginationItems(currentProductsPage, totalPages);
+    const nodes = tokens.map((tok) => {
+      if (tok === '...') {
+        const span = document.createElement('span');
+        span.className = 'page-ellipsis';
+        span.setAttribute('aria-hidden', 'true');
+        span.textContent = '…';
+        return span;
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'page-num-btn';
+      btn.textContent = String(tok);
+      btn.setAttribute('aria-label', `Ir a la página ${tok}`);
+      if (tok === currentProductsPage) {
+        btn.setAttribute('aria-current', 'page');
+      }
+      btn.addEventListener('click', () => {
+        if (tok !== currentProductsPage) {
+          goToProductsPage(tok);
+        }
+      });
+      return btn;
+    });
+    pagesContainer.replaceChildren(...nodes);
+  }
+}
+
 function renderProductsTable() {
   const tbody = document.getElementById('tbody-productos');
   const emptyBox = document.getElementById('productos-empty-state');
   const tableRegion = document.getElementById('productos-table-region');
+  const paginationNav = document.getElementById('productos-pagination');
   if (!tbody) return;
 
   const list = getFilteredProducts();
@@ -146,6 +259,7 @@ function renderProductsTable() {
   if (list.length === 0) {
     tbody.replaceChildren();
     if (tableRegion) tableRegion.hidden = true;
+    if (paginationNav) paginationNav.hidden = true;
     if (emptyBox) {
       emptyBox.hidden = false;
       const msg = document.getElementById('productos-empty-msg');
@@ -158,10 +272,23 @@ function renderProductsTable() {
     return;
   }
 
+  const totalItems = list.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / productsPageSize));
+  if (currentProductsPage > totalPages) {
+    currentProductsPage = totalPages;
+  }
+  if (currentProductsPage < 1) {
+    currentProductsPage = 1;
+  }
+
+  const startIdx = (currentProductsPage - 1) * productsPageSize;
+  const endIdx = Math.min(startIdx + productsPageSize, totalItems);
+  const pageItems = list.slice(startIdx, endIdx);
+
   if (tableRegion) tableRegion.hidden = false;
   if (emptyBox) emptyBox.hidden = true;
 
-  const rows = list.map((prod) => {
+  const rows = pageItems.map((prod) => {
     const tr = document.createElement('tr');
 
     // Columna 1: Encabezado de fila (<th scope="row">)
@@ -269,6 +396,7 @@ function renderProductsTable() {
   });
 
   tbody.replaceChildren(...rows);
+  renderProductsPaginationBar({ totalItems, totalPages, startIdx, endIdx });
 }
 
 /**
@@ -790,19 +918,44 @@ export function stopVerifierCamera() {
 export function initProductosModule(opts = {}) {
   callbacks = { ...callbacks, ...opts };
 
-  // Filtros y botones del catálogo
-  document.getElementById('input-buscar-productos')?.addEventListener('input', renderProductsTable);
-  document.getElementById('select-filtro-categoria')?.addEventListener('change', renderProductsTable);
+  // Filtros, paginación y botones del catálogo
+  const resetPageAndRender = () => {
+    currentProductsPage = 1;
+    renderProductsTable();
+  };
+
+  document.getElementById('input-buscar-productos')?.addEventListener('input', resetPageAndRender);
+  document.getElementById('select-filtro-categoria')?.addEventListener('change', resetPageAndRender);
   document.getElementById('form-buscar-productos')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    renderProductsTable();
+    resetPageAndRender();
   });
 
   const btnLowStock = document.getElementById('btn-filtro-bajo-stock');
   btnLowStock?.addEventListener('click', () => {
     filterLowStockOnly = !filterLowStockOnly;
     btnLowStock.setAttribute('aria-pressed', filterLowStockOnly ? 'true' : 'false');
-    renderProductsTable();
+    resetPageAndRender();
+  });
+
+  document.getElementById('select-productos-page-size')?.addEventListener('change', (e) => {
+    const val = Number(e.target.value);
+    if (ALLOWED_PAGE_SIZES.includes(val)) {
+      productsPageSize = val;
+      localStorage.setItem(LS_PROD_PAGE_SIZE_KEY, String(val));
+      currentProductsPage = 1;
+      renderProductsTable();
+    }
+  });
+
+  document.getElementById('btn-prod-page-prev')?.addEventListener('click', () => {
+    if (currentProductsPage > 1) {
+      goToProductsPage(currentProductsPage - 1);
+    }
+  });
+
+  document.getElementById('btn-prod-page-next')?.addEventListener('click', () => {
+    goToProductsPage(currentProductsPage + 1);
   });
 
   document.getElementById('btn-nuevo-producto')?.addEventListener('click', () => openProductDialog());

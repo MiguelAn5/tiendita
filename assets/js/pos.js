@@ -39,10 +39,72 @@ import {
 let posProducts = [];
 let posClientes = [];
 let selectedCategory = '';
+let activeMobilePane = 'catalogo'; // 'catalogo' | 'ticket'
 let calcTargetProduct = null;
 let editingLineId = null;
 let lastCalcDriver = 'qty'; // 'qty' | 'amount'
 const posCamera = createCameraScanner();
+
+export function setPosMobilePane(paneName, { scrollTop = false } = {}) {
+  activeMobilePane = paneName === 'ticket' ? 'ticket' : 'catalogo';
+  const gridLayout = document.getElementById('pos-grid-layout');
+  if (gridLayout) {
+    gridLayout.dataset.mobilePane = activeMobilePane;
+  }
+
+  const btnCat = document.getElementById('btn-pos-pane-catalogo');
+  const btnTic = document.getElementById('btn-pos-pane-ticket');
+  if (btnCat) btnCat.setAttribute('aria-pressed', activeMobilePane === 'catalogo' ? 'true' : 'false');
+  if (btnTic) btnTic.setAttribute('aria-pressed', activeMobilePane === 'ticket' ? 'true' : 'false');
+
+  syncMobileCheckoutBar();
+
+  if (scrollTop) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+function syncMobileCheckoutBar() {
+  const bar = document.getElementById('pos-mobile-checkout-bar');
+  const tabBadge = document.getElementById('pos-mobile-tab-badge');
+  const countEl = document.getElementById('pos-mobile-bar-count');
+  const totalEl = document.getElementById('pos-mobile-bar-total');
+
+  const sale = deps.getActiveSale();
+  const items = Array.isArray(sale?.items) ? sale.items : [];
+
+  let totalCentavos = 0;
+  let totalLines = items.length;
+  let pieceUnits = 0;
+  for (const it of items) {
+    totalCentavos += Math.round(roundMoneyNum(it.subtotal) * 100);
+    if (it.modalidad_venta === 'pieza') {
+      pieceUnits += roundQtyNum(it.cantidad);
+    } else {
+      pieceUnits += 1;
+    }
+  }
+  const totalNum = totalCentavos / 100;
+
+  if (tabBadge) {
+    tabBadge.dataset.hasItems = totalLines > 0 ? 'true' : 'false';
+    tabBadge.textContent = totalLines > 0
+      ? `${pieceUnits} · ${formatMoney(totalNum)}`
+      : '0';
+  }
+
+  if (countEl && sale) {
+    const labelArts = pieceUnits === 1 ? '1 artículo' : `${pieceUnits} artículos`;
+    countEl.textContent = `${sale.nombre} · ${labelArts}`;
+  }
+  if (totalEl) {
+    totalEl.textContent = formatMoney(totalNum);
+  }
+
+  if (bar) {
+    bar.hidden = !(activeMobilePane === 'catalogo' && totalLines > 0);
+  }
+}
 
 let deps = {
   getActiveSale: () => null,
@@ -71,7 +133,6 @@ export async function reloadPosCatalogAndClients() {
     .toSorted((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
 
   renderPosCategoryPills();
-  renderPosProductsGrid();
   renderPosClientesSelect();
   renderActiveTicketPanel();
 }
@@ -132,38 +193,193 @@ function renderPosProductsGrid() {
     return;
   }
 
+  const sale = deps.getActiveSale();
+  const saleItems = Array.isArray(sale?.items) ? sale.items : [];
+
   const cards = filtered.map((prod) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'pos-prod-card';
+    const prodLines = saleItems.filter((it) => it.producto_id === prod.id);
+    const inCart = prodLines.length > 0;
+
+    const card = document.createElement('article');
+    card.className = 'pos-prod-card';
+    card.dataset.inCart = inCart ? 'true' : 'false';
+
+    // Área principal táctil (nombre + precio grande + existencia)
+    const mainBtn = document.createElement('button');
+    mainBtn.type = 'button';
+    mainBtn.className = 'pos-prod-main';
+    mainBtn.addEventListener('click', () => handlePosProductSelection(prod));
 
     const nameSpan = document.createElement('span');
     nameSpan.className = 'pos-prod-name';
     nameSpan.textContent = prod.nombre;
 
-    const pricesWrap = document.createElement('div');
-    pricesWrap.className = 'pos-prod-prices';
+    const priceRow = document.createElement('div');
+    priceRow.className = 'pos-prod-price-row';
 
     if (prod.precio_pieza !== null && prod.precio_pieza !== undefined) {
-      const b = document.createElement('span');
-      b.className = 'badge badge-blue';
-      b.textContent = `${formatMoney(prod.precio_pieza)} pza`;
-      pricesWrap.appendChild(b);
+      const pWrap = document.createElement('span');
+      const pVal = document.createElement('strong');
+      pVal.className = 'pos-prod-price';
+      pVal.textContent = formatMoney(prod.precio_pieza);
+      const pUnit = document.createElement('span');
+      pUnit.className = 'pos-prod-unit';
+      pUnit.textContent = ' / pza';
+      pWrap.append(pVal, pUnit);
+      priceRow.appendChild(pWrap);
     }
     if (prod.precio_kilo !== null && prod.precio_kilo !== undefined) {
-      const b = document.createElement('span');
-      b.className = 'badge badge-both';
-      b.textContent = `${formatMoney(prod.precio_kilo)} kg`;
-      pricesWrap.appendChild(b);
+      const kWrap = document.createElement('span');
+      const kVal = document.createElement('strong');
+      kVal.className = 'pos-prod-price';
+      kVal.textContent = formatMoney(prod.precio_kilo);
+      const kUnit = document.createElement('span');
+      kUnit.className = 'pos-prod-unit';
+      kUnit.textContent = ' / kg';
+      kWrap.append(kVal, kUnit);
+      priceRow.appendChild(kWrap);
     }
 
-    const stockSpan = document.createElement('span');
-    stockSpan.className = 'pos-prod-stock';
-    stockSpan.textContent = `Stock: ${formatQty(prod.stock_actual, prod.unidad_inventario)}`;
+    const metaRow = document.createElement('div');
+    metaRow.className = 'pos-prod-meta';
 
-    btn.append(nameSpan, pricesWrap, stockSpan);
-    btn.addEventListener('click', () => handlePosProductSelection(prod));
-    return btn;
+    const stockNum = roundQtyNum(prod.stock_actual);
+    const minNum = roundQtyNum(prod.stock_minimo ?? 0);
+    const stockSpan = document.createElement('span');
+    if (stockNum <= 0) {
+      stockSpan.className = 'pos-stock-out';
+      stockSpan.textContent = 'Sin stock';
+    } else if (minNum > 0 && stockNum <= minNum) {
+      stockSpan.className = 'pos-stock-low';
+      stockSpan.textContent = `Quedan ${formatQty(prod.stock_actual, prod.unidad_inventario)}`;
+    } else {
+      stockSpan.textContent = `${formatQty(prod.stock_actual, prod.unidad_inventario)} disp.`;
+    }
+    metaRow.appendChild(stockSpan);
+
+    if (prod.categoria) {
+      const catSpan = document.createElement('span');
+      catSpan.textContent = `· ${prod.categoria}`;
+      metaRow.appendChild(catSpan);
+    }
+
+    // Si está en la cuenta como peso o múltiples líneas, mostrar resumen claro en la tarjeta
+    const isSinglePieceLine =
+      prod.tipo_venta === 'pieza' &&
+      prodLines.length === 1 &&
+      prodLines[0].modalidad_venta === 'pieza';
+
+    if (inCart && !isSinglePieceLine) {
+      let subCents = 0;
+      let totalKg = 0;
+      let totalPza = 0;
+      for (const ln of prodLines) {
+        subCents += Math.round(roundMoneyNum(ln.subtotal) * 100);
+        if (ln.modalidad_venta === 'peso') totalKg += roundQtyNum(ln.cantidad);
+        else totalPza += roundQtyNum(ln.cantidad);
+      }
+      const parts = [];
+      if (totalPza > 0) parts.push(formatQty(totalPza, 'pieza'));
+      if (totalKg > 0) parts.push(formatQty(totalKg, 'kg'));
+
+      const cartPill = document.createElement('span');
+      cartPill.className = 'pos-cart-pill';
+      cartPill.textContent = `${parts.join(' + ')} · ${formatMoney(subCents / 100)}`;
+      metaRow.appendChild(cartPill);
+    }
+
+    mainBtn.append(nameSpan, priceRow, metaRow);
+
+    // Zona derecha de acción rápida (+ o control − / cantidad / +)
+    const ctrlWrap = document.createElement('div');
+    ctrlWrap.className = 'pos-prod-ctrl';
+
+    if (!inCart) {
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'pos-qty-btn pos-qty-add';
+      addBtn.textContent = '+';
+      addBtn.setAttribute('aria-label', `Agregar ${prod.nombre} a la cuenta`);
+      addBtn.addEventListener('click', () => handlePosProductSelection(prod));
+      ctrlWrap.appendChild(addBtn);
+    } else if (isSinglePieceLine) {
+      const targetLine = prodLines[0];
+      const currQty = roundQtyNum(targetLine.cantidad);
+
+      const minusBtn = document.createElement('button');
+      minusBtn.type = 'button';
+      minusBtn.className = 'pos-qty-btn pos-qty-minus';
+      minusBtn.textContent = '−';
+      minusBtn.setAttribute('aria-label', `Restar 1 de ${prod.nombre}`);
+      minusBtn.addEventListener('click', async () => {
+        const currentSale = deps.getActiveSale();
+        if (!currentSale) return;
+        const curItems = Array.isArray(currentSale.items) ? currentSale.items : [];
+        const nextQty = currQty - 1;
+        const nextItems = nextQty <= 0
+          ? curItems.filter((x) => x.line_id !== targetLine.line_id)
+          : curItems.map((x) =>
+              x.line_id === targetLine.line_id
+                ? {
+                    ...x,
+                    cantidad: roundQtyStr(nextQty),
+                    subtotal: roundMoneyStr(roundMoneyNum(Number(x.precio_unitario) * nextQty))
+                  }
+                : x
+            );
+        await saveOpenSale({ ...currentSale, items: nextItems });
+        await deps.onOpenSalesChanged();
+        renderActiveTicketPanel();
+      });
+
+      const qtyBadge = document.createElement('span');
+      qtyBadge.className = 'pos-qty-count';
+      qtyBadge.textContent = String(currQty);
+
+      const plusBtn = document.createElement('button');
+      plusBtn.type = 'button';
+      plusBtn.className = 'pos-qty-btn pos-qty-plus';
+      plusBtn.textContent = '+';
+      plusBtn.setAttribute('aria-label', `Sumar 1 de ${prod.nombre}`);
+      plusBtn.addEventListener('click', () => handlePosProductSelection(prod));
+
+      ctrlWrap.append(minusBtn, qtyBadge, plusBtn);
+    } else {
+      // Producto por peso o ambos ya en cuenta: botón − para quitar última línea / editar y + para calculadora
+      const lastLine = prodLines[prodLines.length - 1];
+
+      const editOrRemoveBtn = document.createElement('button');
+      editOrRemoveBtn.type = 'button';
+      editOrRemoveBtn.className = 'pos-qty-btn pos-qty-minus';
+      editOrRemoveBtn.textContent = '−';
+      editOrRemoveBtn.setAttribute('aria-label', `Quitar ${prod.nombre} de la cuenta`);
+      editOrRemoveBtn.addEventListener('click', async () => {
+        const currentSale = deps.getActiveSale();
+        if (!currentSale) return;
+        const curItems = Array.isArray(currentSale.items) ? currentSale.items : [];
+        const nextItems = curItems.filter((x) => x.line_id !== lastLine.line_id);
+        await saveOpenSale({ ...currentSale, items: nextItems });
+        await deps.onOpenSalesChanged();
+        renderActiveTicketPanel();
+      });
+
+      const plusBtn = document.createElement('button');
+      plusBtn.type = 'button';
+      plusBtn.className = 'pos-qty-btn pos-qty-plus';
+      plusBtn.textContent = '+';
+      plusBtn.setAttribute('aria-label', `Editar o agregar más de ${prod.nombre}`);
+      plusBtn.addEventListener('click', () =>
+        openQuantityCalculatorDialog({
+          prod,
+          existingLine: prodLines.length === 1 ? lastLine : null
+        })
+      );
+
+      ctrlWrap.append(editOrRemoveBtn, plusBtn);
+    }
+
+    card.append(mainBtn, ctrlWrap);
+    return card;
   });
 
   grid.replaceChildren(...cards);
@@ -676,6 +892,8 @@ export function renderActiveTicketPanel() {
   }
 
   updateCheckoutCalculations(totalNum, tipoPago);
+  syncMobileCheckoutBar();
+  renderPosProductsGrid();
 }
 
 function updateCheckoutCalculations(totalNum, tipoPago) {
@@ -721,6 +939,20 @@ export function stopPosCamera() {
 
 export function initPosModule(options = {}) {
   deps = { ...deps, ...options };
+
+  // Conmutador móvil Catálogo <-> Cuenta y barra inferior de cobro rápido
+  document.getElementById('btn-pos-pane-catalogo')?.addEventListener('click', () => {
+    setPosMobilePane('catalogo');
+  });
+  document.getElementById('btn-pos-pane-ticket')?.addEventListener('click', () => {
+    setPosMobilePane('ticket', { scrollTop: true });
+  });
+  document.getElementById('btn-pos-mobile-go-ticket')?.addEventListener('click', () => {
+    setPosMobilePane('ticket', { scrollTop: true });
+  });
+  document.getElementById('btn-pos-back-catalog')?.addEventListener('click', () => {
+    setPosMobilePane('catalogo', { scrollTop: true });
+  });
 
   // Buscador / lector rápido en POS
   const searchForm = document.getElementById('form-pos-search');
@@ -971,6 +1203,7 @@ export function initPosModule(options = {}) {
 
       // Cerrar esta cuenta abierta (si era la única, removeOpenSale crea automáticamente una nueva limpia)
       await removeOpenSale(sale.id);
+      setPosMobilePane('catalogo', { scrollTop: true });
       await deps.onSaleCompleted(ventaRegistrada);
 
       const cambioNum = roundMoneyNum(ventaRegistrada.cambio_entregado);

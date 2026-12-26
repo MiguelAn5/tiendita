@@ -108,6 +108,22 @@ CREATE TABLE IF NOT EXISTS abonos_fiado (
     INDEX idx_abonos_fecha (fecha)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS cargos_fiado (
+    id VARCHAR(36) NOT NULL PRIMARY KEY,
+    cliente_id VARCHAR(36) NOT NULL,
+    monto DECIMAL(12,2) NOT NULL,
+    saldo_pendiente DECIMAL(12,2) NOT NULL,
+    concepto VARCHAR(255) NOT NULL DEFAULT 'Adeudo anterior al sistema',
+    fecha DATETIME NOT NULL,
+    dispositivo_origen VARCHAR(60) NOT NULL DEFAULT 'local',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_cargos_cliente
+        FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE RESTRICT,
+    INDEX idx_cargos_cliente_estado (cliente_id, saldo_pendiente, fecha),
+    INDEX idx_cargos_updated (updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS movimientos_inventario (
     id VARCHAR(36) NOT NULL PRIMARY KEY,
     producto_id VARCHAR(36) NOT NULL,

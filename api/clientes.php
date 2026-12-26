@@ -61,6 +61,11 @@ try {
             json_response(array_merge(['ok' => true], $res));
         }
 
+        if ($accion === 'cargo') {
+            $res = cargo_fiado_registrar($pdo, $body);
+            json_response(array_merge(['ok' => true], $res));
+        }
+
         $cliente = cliente_upsert($pdo, $body);
         json_response(['ok' => true, 'cliente' => $cliente]);
     }
@@ -72,6 +77,7 @@ try {
             json_error('No se puede dar de baja a una persona con saldo pendiente de fiado.', 422);
         }
         $pdo->prepare('UPDATE clientes SET activo = 0 WHERE id = :id')->execute([':id' => $id]);
+        rotate_sync_state();
         json_response(['ok' => true, 'deleted_id' => $id]);
     }
 

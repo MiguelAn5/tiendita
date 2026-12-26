@@ -27,8 +27,17 @@ function get_db(bool $withDatabase = true): PDO
     $useSsl = !empty($cfg['db_ssl']) || stripos((string) $cfg['db_host'], 'tidbcloud.com') !== false;
     if ($useSsl) {
         $caPath = (string) ($cfg['db_ssl_ca'] ?? '');
-        if ($caPath === '' && is_file('/etc/ssl/certs/ca-certificates.crt')) {
-            $caPath = '/etc/ssl/certs/ca-certificates.crt';
+        if ($caPath === '') {
+            foreach ([
+                '/etc/ssl/certs/ca-certificates.crt',
+                '/etc/ssl/cert.pem',
+                '/etc/pki/tls/certs/ca-bundle.crt',
+            ] as $candidateCa) {
+                if (is_file($candidateCa)) {
+                    $caPath = $candidateCa;
+                    break;
+                }
+            }
         }
         if ($caPath !== '' && is_file($caPath)) {
             $options[PDO::MYSQL_ATTR_SSL_CA] = $caPath;
@@ -55,6 +64,13 @@ function ensure_schema_installed(): void
         return;
     }
 
+    require_once __DIR__ . '/helpers.php';
+    $flagPath = schema_verified_flag_path();
+    if (is_file($flagPath)) {
+        $verified = true;
+        return;
+    }
+
     $cfg = require __DIR__ . '/config.php';
 
     try {
@@ -72,7 +88,9 @@ function ensure_schema_installed(): void
 
     $hasProductos = (bool) $pdo->query("SHOW TABLES LIKE 'productos'")->fetchColumn();
     $hasAuth = (bool) $pdo->query("SHOW TABLES LIKE 'auth_intentos'")->fetchColumn();
-    if ($hasProductos && $hasAuth) {
+    $hasCargos = (bool) $pdo->query("SHOW TABLES LIKE 'cargos_fiado'")->fetchColumn();
+    if ($hasProductos && $hasAuth && $hasCargos) {
+        @file_put_contents($flagPath, '1', LOCK_EX);
         $verified = true;
         return;
     }
@@ -90,5 +108,6 @@ function ensure_schema_installed(): void
         }
         $pdo->exec($stmt);
     }
+    @file_put_contents($flagPath, '1', LOCK_EX);
     $verified = true;
 }

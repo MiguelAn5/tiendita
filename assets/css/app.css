@@ -793,18 +793,25 @@
     gap: 0.5rem;
   }
 
-  /* Tabla Responsiva con @container (Modern Web Guidance responsive-table) */
+  /* Tabla Responsiva con @container (Modern Web Guidance responsive-table)
+     En móvil fluye con el scroll natural de la página para nunca bloquear el gesto vertical */
   .table-wrapper {
-    overflow: auto;
+    overflow-x: auto;
+    overflow-y: visible;
     inline-size: 100%;
     max-inline-size: 100%;
-    max-block-size: min(36rem, 72dvh);
     container-type: inline-size;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-surface);
-    scrollbar-gutter: stable;
-    overscroll-behavior: contain;
+  }
+
+  @container workspace (inline-size > 48rem) {
+    .table-wrapper:not(#productos-table-region) {
+      max-block-size: min(36rem, 72dvh);
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
   }
 
   .data-table {
@@ -902,6 +909,137 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;
+  }
+
+  /* Barra de Paginación Accesible (Azul y Amarillo, adaptable con @container) */
+  .pagination-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: safe center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    margin-block-start: 0.9rem;
+    padding-block-start: 0.85rem;
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .pagination-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: safe center;
+    gap: 0.65rem 1rem;
+  }
+
+  .pagination-summary {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pagination-size {
+    display: inline-flex;
+    align-items: safe center;
+    gap: 0.4rem;
+  }
+
+  .pagination-size-label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--bg-sidebar);
+    white-space: nowrap;
+  }
+
+  .pagination-size-select {
+    inline-size: auto;
+    min-inline-size: 4.5rem;
+    padding-block: 0.32rem;
+    padding-inline: 0.55rem;
+    margin-block-start: 0;
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+
+  .pagination-controls {
+    display: flex;
+    align-items: safe center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    flex: 1 1 auto;
+  }
+
+  .pagination-pages {
+    display: none;
+    align-items: safe center;
+    gap: 0.3rem;
+  }
+
+  .pagination-compact-indicator {
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: var(--bg-sidebar);
+    font-variant-numeric: tabular-nums;
+    padding-inline: 0.35rem;
+    white-space: nowrap;
+  }
+
+  @container workspace (inline-size > 34rem) {
+    .pagination-controls {
+      flex: 0 1 auto;
+      justify-content: flex-end;
+    }
+
+    .pagination-pages {
+      display: inline-flex;
+    }
+
+    .pagination-compact-indicator {
+      display: none;
+    }
+  }
+
+  .page-num-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: max(2.15rem, var(--target-size));
+    min-block-size: max(2.15rem, var(--target-size));
+    padding-inline: 0.55rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    color: var(--text-main);
+    font-size: 0.85rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+
+    &:hover:not([aria-current="page"]) {
+      background: var(--primary-tonal);
+      border-color: var(--primary);
+    }
+
+    &[aria-current="page"] {
+      background: var(--bg-sidebar);
+      border-color: var(--bg-sidebar);
+      color: #ffffff;
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset: auto 0.3rem 0;
+        border-block-end: 3px solid var(--accent);
+      }
+    }
+  }
+
+  .page-ellipsis {
+    padding-inline: 0.25rem;
+    color: var(--text-muted);
+    font-weight: 700;
+    user-select: none;
   }
 
   .data-table-history {
@@ -1371,7 +1509,93 @@
     font-weight: 600;
   }
 
-  /* Punto de Venta (POS) 2 Paneles Adaptativos */
+  /* Punto de Venta (POS) Adaptativo:
+     - Móvil (<= 41rem): Flujo ágil con conmutador Productos <-> Cuenta, lista táctil con +/- directo,
+       scroll de página 100% libre (sin contenedores anidados que atrapen el dedo) y barra inferior de cobro.
+     - Escritorio (> 41rem): 2 paneles simultáneos lado a lado. */
+  #view-venta:has(.pos-mobile-checkout-bar:not([hidden])) {
+    padding-block-end: 5.25rem;
+  }
+
+  .pos-mobile-switcher {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+    padding: 0.32rem;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+  }
+
+  .pos-pane-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: safe center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding-block: 0.6rem;
+    padding-inline: 0.65rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-main);
+    font-size: 0.88rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+
+    svg {
+      flex-shrink: 0;
+    }
+
+    &:hover:not([aria-pressed="true"]) {
+      background: var(--primary-tonal);
+    }
+
+    &[aria-pressed="true"] {
+      background: var(--bg-sidebar);
+      color: #ffffff;
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset: auto 0.65rem 0;
+        border-block-end: 3px solid var(--accent);
+      }
+
+      .pos-pane-badge {
+        background: var(--accent);
+        color: var(--accent-text);
+      }
+    }
+  }
+
+  .pos-pane-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-block: 0.12rem;
+    padding-inline: 0.45rem;
+    border-radius: 999px;
+    font-size: 0.73rem;
+    font-weight: 800;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    background: var(--primary-tonal);
+    color: var(--primary-tonal-text);
+
+    &[data-has-items="true"] {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+  }
+
+  .pos-mobile-back-row {
+    display: flex;
+    align-items: center;
+  }
+
   .pos-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1379,30 +1603,90 @@
     align-items: start;
   }
 
-  @container workspace (inline-size > 41rem) {
-    .pos-grid {
-      grid-template-columns: minmax(0, 1.08fr) minmax(18.5rem, 0.92fr);
+  @container workspace (inline-size <= 41rem) {
+    .pos-grid[data-mobile-pane="catalogo"] .pos-ticket-card {
+      display: none;
     }
+
+    .pos-grid[data-mobile-pane="ticket"] .pos-catalog-panel {
+      display: none;
+    }
+  }
+
+  @container workspace (inline-size > 41rem) {
+    .pos-mobile-switcher,
+    .pos-mobile-back-row,
+    .pos-mobile-checkout-bar {
+      display: none !important;
+    }
+
+    #view-venta:has(.pos-mobile-checkout-bar:not([hidden])) {
+      padding-block-end: 0;
+    }
+
+    .pos-grid {
+      grid-template-columns: minmax(0, 1.12fr) minmax(19rem, 0.88fr);
+    }
+  }
+
+  /* Buscador compacto de una sola fila con botón Escáner integrado */
+  .pos-search-form {
+    margin: 0;
+  }
+
+  .pos-search-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+    flex-wrap: nowrap;
+  }
+
+  .pos-search-field {
+    position: relative;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .pos-search-icon {
+    position: absolute;
+    inset-inline-start: 0.75rem;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+
+  .pos-search-input {
+    padding-inline-start: 2.35rem;
+    margin-block-start: 0;
+  }
+
+  .pos-camera-btn {
+    flex: none;
+    padding-inline: 0.8rem;
+    white-space: nowrap;
   }
 
   .category-pills {
     display: flex;
     flex-wrap: nowrap;
     overflow-x: auto;
+    scroll-snap-type: inline proximity;
     gap: 0.4rem;
-    padding-block: 0.25rem;
-    margin-block: 0.75rem;
+    padding-block: 0.3rem;
+    margin-block: 0.7rem 0.65rem;
   }
 
   .cat-pill {
     flex: none;
-    padding-block: 0.35rem;
-    padding-inline: 0.75rem;
+    scroll-snap-align: start;
+    padding-block: 0.38rem;
+    padding-inline: 0.85rem;
     border-radius: 999px;
     border: 1px solid var(--border-subtle);
     background: var(--bg-subtle);
     color: var(--text-main);
-    font-size: 0.8rem;
+    font-size: 0.82rem;
     font-weight: 700;
     cursor: pointer;
 
@@ -1418,59 +1702,244 @@
     }
   }
 
+  /* Lista / Cuadrícula de Productos en POS:
+     En móvil es una lista limpia de filas de ancho completo sin scroll interno atrapado */
   .pos-catalog-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
-    gap: 0.65rem;
-    max-block-size: min(34rem, 68dvh);
-    overflow-y: auto;
-    padding-inline-end: 0.2rem;
-    scrollbar-gutter: stable;
-    overscroll-behavior: contain;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.55rem;
+  }
+
+  @container workspace (inline-size > 31rem) {
+    .pos-catalog-grid {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
+      gap: 0.7rem;
+    }
+  }
+
+  @container workspace (inline-size > 41rem) {
+    .pos-catalog-grid {
+      max-block-size: min(36rem, 70dvh);
+      overflow-y: auto;
+      padding-inline-end: 0.25rem;
+      scrollbar-gutter: stable;
+    }
   }
 
   .pos-prod-card {
     display: flex;
-    flex-direction: column;
+    align-items: center;
     justify-content: space-between;
-    align-items: stretch;
-    gap: 0.45rem;
-    padding: 0.75rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-subtle);
-    color: var(--text-main);
-    text-align: start;
-    cursor: pointer;
-    transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+    gap: 0.6rem;
+    padding-block: 0.55rem;
+    padding-inline: 0.75rem;
+    border-radius: var(--radius-md);
+    border: 2px solid var(--border-subtle);
+    background: var(--bg-surface);
+    transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 
     &:hover {
-      border-color: var(--primary);
-      background: #eff6ff;
+      border-color: #93c5fd;
+      background: #f8fbff;
     }
 
-    &:active {
-      transform: scale(0.985);
+    &[data-in-cart="true"] {
+      border-color: var(--primary);
+      background: #eff6ff;
+      box-shadow: inset 4px 0 0 var(--accent);
     }
   }
 
+  .pos-prod-main {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    padding-block: 0.15rem;
+    padding-inline: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
   .pos-prod-name {
-    font-size: 0.9rem;
-    font-weight: 700;
+    font-size: 0.95rem;
+    font-weight: 800;
     color: var(--bg-sidebar);
     line-height: 1.25;
   }
 
-  .pos-prod-prices {
+  .pos-prod-price-row {
     display: flex;
     flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.6rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pos-prod-price {
+    font-size: 1.02rem;
+    font-weight: 900;
+    color: var(--primary);
+    line-height: 1.15;
+  }
+
+  .pos-prod-unit {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-muted);
+  }
+
+  .pos-prod-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .pos-stock-low {
+    color: var(--warning);
+    background: var(--warning-bg);
+    border: 1px solid var(--accent-border);
+    padding-inline: 0.42rem;
+    padding-block: 0.05rem;
+    border-radius: 999px;
+    font-weight: 800;
+  }
+
+  .pos-stock-out {
+    color: var(--danger);
+    background: var(--danger-bg);
+    border: 1px solid rgba(185, 28, 28, 0.32);
+    padding-inline: 0.42rem;
+    padding-block: 0.05rem;
+    border-radius: 999px;
+    font-weight: 800;
+  }
+
+  .pos-cart-pill {
+    color: var(--accent-text);
+    background: var(--accent);
+    border: 1px solid var(--accent-border);
+    padding-inline: 0.48rem;
+    padding-block: 0.08rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pos-prod-ctrl {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
     gap: 0.3rem;
   }
 
-  .pos-prod-stock {
+  .pos-qty-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: max(2.5rem, var(--target-size));
+    block-size: max(2.5rem, var(--target-size));
+    padding: 0;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    font-size: 1.25rem;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.12s ease, transform 0.08s ease;
+
+    &:active {
+      transform: scale(0.93);
+    }
+  }
+
+  .pos-qty-add {
+    background: var(--primary);
+    color: #ffffff;
+
+    &:hover {
+      background: var(--primary-hover);
+    }
+  }
+
+  .pos-qty-plus {
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent-border);
+
+    &:hover {
+      background: var(--accent-hover);
+    }
+  }
+
+  .pos-qty-minus {
+    background: var(--bg-surface);
+    color: var(--bg-sidebar);
+    border-color: var(--border-strong);
+
+    &:hover {
+      background: var(--danger-bg);
+      color: var(--danger);
+      border-color: rgba(185, 28, 28, 0.45);
+    }
+  }
+
+  .pos-qty-count {
+    min-inline-size: 1.65rem;
+    text-align: center;
+    font-size: 0.98rem;
+    font-weight: 900;
+    color: var(--bg-sidebar);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Barra flotante inferior en móvil para pasar a Cuenta y Cobro */
+  .pos-mobile-checkout-bar {
+    position: fixed;
+    inset-inline: max(0.75rem, env(safe-area-inset-left, 0px)) max(0.75rem, env(safe-area-inset-right, 0px));
+    inset-block-end: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom, 0px) + 0.55rem);
+    z-index: 25;
+    display: flex;
+    align-items: safe center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-block: 0.65rem;
+    padding-inline: 0.95rem 0.75rem;
+    border-radius: var(--radius-md);
+    background: var(--bg-sidebar);
+    color: #ffffff;
+    border: 2px solid var(--accent);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .pos-mobile-checkout-summary {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .pos-mobile-checkout-kicker {
     font-size: 0.75rem;
-    color: var(--text-muted);
-    font-weight: 600;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .pos-mobile-checkout-total {
+    font-size: 1.22rem;
+    font-weight: 900;
+    color: #ffffff;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
   }
 
   /* Carrito Activo y Panel de Cobro */
@@ -1507,10 +1976,14 @@
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    max-block-size: min(20rem, 45dvh);
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-    overscroll-behavior: contain;
+  }
+
+  @container workspace (inline-size > 41rem) {
+    .cart-list {
+      max-block-size: min(20rem, 45dvh);
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
   }
 
   .cart-line {

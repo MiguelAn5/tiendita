@@ -24,14 +24,18 @@ function start_secure_session(): void
         return;
     }
 
+    $cfg = require __DIR__ . '/config.php';
+    $lifetime = max(1800, (int) ($cfg['session_lifetime_seconds'] ?? 43200));
+
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || ((int) ($_SERVER['SERVER_PORT'] ?? 80) === 443)
         || (strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
 
     ini_set('session.use_strict_mode', '1');
+    ini_set('session.gc_maxlifetime', (string) $lifetime);
     session_name($isHttps ? '__Host-tiendita_sid' : 'tiendita_sid');
     session_set_cookie_params([
-        'lifetime' => 0,
+        'lifetime' => $lifetime,
         'path'     => '/',
         'secure'   => $isHttps,
         'httponly' => true,
@@ -173,4 +177,64 @@ function calculate_stock_delta(
     }
 
     return number_format(-round($cantidad, 3), 3, '.', '');
+}
+
+/**
+ * Clave hash del entorno de BD actual para aislar archivos temporales de estado en Render / local.
+ */
+function tiendita_env_cache_hash(): string
+{
+    $cfg = require __DIR__ . '/config.php';
+    return substr(hash('sha256', $cfg['db_host'] . ':' . $cfg['db_port'] . '/' . $cfg['db_name']), 0, 16);
+}
+
+function schema_verified_flag_path(): string
+{
+    return rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
+        . DIRECTORY_SEPARATOR
+        . 'tiendita_schema_v2_' . tiendita_env_cache_hash() . '.flag';
+}
+
+function sync_state_file_path(): string
+{
+    return rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
+        . DIRECTORY_SEPARATOR
+        . 'tiendita_sync_state_' . tiendita_env_cache_hash() . '.json';
+}
+
+/**
+ * Lee el marcador ligero de versión en disco temporal sin abrir conexión a TiDB/MySQL.
+ */
+function get_sync_state(): ?array
+{
+    $path = sync_state_file_path();
+    if (!is_file($path)) {
+        return null;
+    }
+    $raw = @file_get_contents($path);
+    if ($raw === false || $raw === '') {
+        return null;
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded) || empty($decoded['token'])) {
+        return null;
+    }
+    return $decoded;
+}
+
+/**
+ * Rota el token de sincronización tras cualquier escritura real en la base de datos.
+ */
+function rotate_sync_state(?string $serverTime = null): array
+{
+    $state = [
+        'token'      => bin2hex(random_bytes(8)),
+        'updated_at' => $serverTime ?? date('Y-m-d H:i:s'),
+    ];
+    @file_put_contents(
+        sync_state_file_path(),
+        json_encode($state, JSON_UNESCAPED_UNICODE),
+        LOCK_EX
+    );
+    return $state;
 }

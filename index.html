@@ -165,26 +165,44 @@
             </button>
           </div>
 
-          <div class="pos-grid">
+          <!-- Conmutador rápido móvil: Catálogo vs Cuenta y Cobro (oculto en escritorio de 2 columnas) -->
+          <div class="pos-mobile-switcher" id="pos-mobile-switcher" role="group" aria-label="Vista del punto de venta en móvil">
+            <button type="button" class="pos-pane-btn" id="btn-pos-pane-catalogo" data-pos-pane="catalogo" aria-pressed="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              <span>Productos</span>
+            </button>
+            <button type="button" class="pos-pane-btn" id="btn-pos-pane-ticket" data-pos-pane="ticket" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 5h2l2.4 10.2a2 2 0 0 0 2 1.5h7.8a2 2 0 0 0 1.9-1.4L21 8H6.2M9 20a1.5 1.5 0 1 0 0 .01M18 20a1.5 1.5 0 1 0 0 .01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Cuenta</span>
+              <span class="pos-pane-badge" id="pos-mobile-tab-badge">0</span>
+            </button>
+          </div>
+
+          <div class="pos-grid" id="pos-grid-layout" data-mobile-pane="catalogo">
             <!-- Panel Izquierdo: Buscador, Lector y Catálogo Táctil -->
-            <article class="surface-card">
+            <article class="surface-card pos-catalog-panel">
               <search>
-                <form id="form-pos-search" class="scanner-form" action="./index.html" method="GET">
-                  <label for="pos-search-input" class="field-label">Buscar producto o escanear código</label>
-                  <div class="scanner-input-row">
-                    <input
-                      type="search"
-                      id="pos-search-input"
-                      name="q"
-                      class="field-input"
-                      placeholder="Nombre o código de barras..."
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      enterkeyhint="search"
-                    >
-                    <button type="submit" class="btn btn-primary btn-sm">Agregar</button>
-                    <button type="button" class="btn btn-tonal btn-sm" id="btn-pos-camera">Cámara</button>
+                <form id="form-pos-search" class="pos-search-form" action="./index.html" method="GET">
+                  <label for="pos-search-input" class="visually-hidden">Buscar producto o escanear código de barras</label>
+                  <div class="pos-search-row">
+                    <div class="pos-search-field">
+                      <svg class="pos-search-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                      <input
+                        type="search"
+                        id="pos-search-input"
+                        name="q"
+                        class="field-input pos-search-input"
+                        placeholder="Buscar producto o código..."
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        enterkeyhint="search"
+                      >
+                    </div>
+                    <button type="button" class="btn btn-tonal pos-camera-btn" id="btn-pos-camera" aria-label="Escanear código de barras con cámara">
+                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M12 8v8M16 8v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                      <span>Escáner</span>
+                    </button>
                   </div>
                 </form>
               </search>
@@ -196,6 +214,12 @@
 
             <!-- Panel Derecho: Ticket Activo, Fecha de Venta y Cobro -->
             <article class="surface-card surface-card-highlight pos-ticket-card">
+              <div class="pos-mobile-back-row">
+                <button type="button" class="btn btn-tonal btn-sm" id="btn-pos-back-catalog">
+                  ← Seguir agregando productos
+                </button>
+              </div>
+
               <header class="card-header" style="margin-block-end: 0;">
                 <div>
                   <h2 class="card-title" id="active-sale-heading">Venta 1</h2>
@@ -304,6 +328,17 @@
                 </button>
               </form>
             </article>
+          </div>
+
+          <!-- Barra flotante inferior en móvil para ir directo a cobrar sin hacer scroll largo -->
+          <div class="pos-mobile-checkout-bar" id="pos-mobile-checkout-bar" hidden>
+            <div class="pos-mobile-checkout-summary">
+              <span class="pos-mobile-checkout-kicker" id="pos-mobile-bar-count">0 productos</span>
+              <strong class="pos-mobile-checkout-total" id="pos-mobile-bar-total">$0.00</strong>
+            </div>
+            <button type="button" class="btn btn-accent" id="btn-pos-mobile-go-ticket">
+              Ver cuenta y cobrar →
+            </button>
           </div>
 
           <!-- Estado técnico PWA Offline colapsable -->
@@ -467,6 +502,37 @@
                 <tbody id="tbody-productos"></tbody>
               </table>
             </div>
+
+            <nav
+              id="productos-pagination"
+              class="pagination-bar"
+              aria-label="Paginación del catálogo de productos"
+              hidden
+            >
+              <div class="pagination-info">
+                <p id="productos-page-summary" class="pagination-summary">Mostrando 0–0 de 0 productos</p>
+                <div class="pagination-size">
+                  <label for="select-productos-page-size" class="pagination-size-label">Por página:</label>
+                  <select id="select-productos-page-size" class="field-select pagination-size-select">
+                    <option value="10" selected>10</option>
+                    <option value="20">20</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="pagination-controls">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-prod-page-prev">
+                  ← Anterior
+                </button>
+                <div id="productos-page-numbers" class="pagination-pages"></div>
+                <span id="productos-page-compact" class="pagination-compact-indicator">Pág. 1 / 1</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-prod-page-next">
+                  Siguiente →
+                </button>
+              </div>
+            </nav>
 
             <div id="productos-empty-state" class="empty-state" hidden>
               <p id="productos-empty-msg">Aún no hay productos registrados en el catálogo.</p>
@@ -753,17 +819,108 @@
         <div class="form-grid">
           <div class="field-group">
             <label for="cli-telefono" class="field-label">Teléfono (opcional)</label>
-            <input type="tel" id="cli-telefono" class="field-input" maxlength="30" autocomplete="tel" inputmode="tel">
+            <input type="tel" id="cli-telefono" name="telefono" class="field-input" maxlength="30" autocomplete="tel" inputmode="tel">
           </div>
           <div class="field-group">
             <label for="cli-limite" class="field-label">Límite sugerido ($) (opcional)</label>
-            <input type="number" id="cli-limite" class="field-input" min="0" step="0.01" inputmode="decimal" placeholder="Sin límite">
+            <input type="number" id="cli-limite" name="limite_credito" class="field-input" min="0" step="0.01" inputmode="decimal" placeholder="Sin límite">
           </div>
         </div>
+
+        <fieldset class="radio-fieldset" id="group-cli-saldo-inicial">
+          <legend>Adeudo previo al sistema (opcional)</legend>
+          <div class="form-grid">
+            <div class="field-group">
+              <label for="cli-saldo-inicial" class="field-label">Monto que ya debía ($)</label>
+              <input
+                type="number"
+                id="cli-saldo-inicial"
+                name="saldo_inicial"
+                class="field-input"
+                min="0"
+                step="0.01"
+                inputmode="decimal"
+                placeholder="0.00"
+                aria-describedby="cli-saldo-inicial-hint"
+              >
+            </div>
+            <div class="field-group">
+              <label for="cli-saldo-nota" class="field-label">Nota / referencia de libreta</label>
+              <input
+                type="text"
+                id="cli-saldo-nota"
+                name="saldo_nota"
+                class="field-input"
+                maxlength="160"
+                placeholder="Ej. Saldo acumulado en libreta"
+              >
+            </div>
+          </div>
+          <p id="cli-saldo-inicial-hint" class="field-hint" style="margin-block-start: 0.4rem;">
+            Se sumará a su cuenta por cobrar sin afectar inventario ni inflar las ventas del día.
+          </p>
+        </fieldset>
       </div>
       <footer class="dialog-footer">
         <button type="submit" value="cancel" formnovalidate class="btn btn-ghost">Cancelar</button>
         <button type="submit" value="save" class="btn btn-primary">Guardar persona</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Diálogo Modal Fiados: Registrar Adeudo Previo (Libreta) a Persona Existente -->
+  <dialog id="dialog-cargo-fiado" class="app-dialog" closedby="any" aria-labelledby="cargo-dialog-title">
+    <form method="dialog" class="dialog-form" id="form-cargo-fiado">
+      <input type="hidden" id="cargo-cliente-id" name="cliente_id">
+      <header class="dialog-header">
+        <h1 class="dialog-title" id="cargo-dialog-title">Registrar adeudo previo</h1>
+        <button type="submit" value="cancel" formnovalidate class="btn-icon-close" aria-label="Cerrar ventana">×</button>
+      </header>
+      <div class="dialog-body">
+        <p class="dialog-copy">Saldo pendiente actual: <strong id="cargo-deuda-actual">$0.00</strong></p>
+
+        <div class="form-grid">
+          <div class="field-group">
+            <label for="cargo-monto" class="field-label">Monto del adeudo anterior ($) <span class="req-mark" aria-hidden="true">*</span></label>
+            <input
+              type="number"
+              id="cargo-monto"
+              name="monto"
+              class="field-input"
+              min="0.01"
+              step="0.01"
+              inputmode="decimal"
+              placeholder="0.00"
+              aria-describedby="cargo-monto-hint"
+              required
+            >
+          </div>
+          <div class="field-group">
+            <label for="cargo-fecha" class="field-label">Fecha aproximada</label>
+            <input type="date" id="cargo-fecha" name="fecha" class="field-input">
+          </div>
+        </div>
+        <span id="cargo-monto-hint" class="field-hint">
+          Úsalo para cargar saldos de libreta previos al sistema. No descuenta inventario ni altera ventas del día.
+        </span>
+
+        <div class="field-group">
+          <label for="cargo-concepto" class="field-label">Concepto o detalle (opcional)</label>
+          <input
+            type="text"
+            id="cargo-concepto"
+            name="concepto"
+            class="field-input"
+            maxlength="160"
+            placeholder="Ej. Adeudo anterior en libreta"
+          >
+        </div>
+
+        <output id="cargo-preview-banner" class="stock-preview-banner">Nuevo saldo pendiente: $0.00</output>
+      </div>
+      <footer class="dialog-footer">
+        <button type="submit" value="cancel" formnovalidate class="btn btn-ghost">Cancelar</button>
+        <button type="submit" value="save" class="btn btn-accent">Guardar adeudo previo</button>
       </footer>
     </form>
   </dialog>
@@ -814,6 +971,11 @@
           <strong class="pos-total-value" id="estado-cuenta-saldo">$0.00</strong>
         </div>
 
+        <div id="estado-cuenta-cargos-wrap" hidden>
+          <h2 class="card-title" style="margin-block-end: 0.5rem;">Adeudos previos registrados (libreta)</h2>
+          <div id="estado-cuenta-cargos-list" class="view-stack" style="max-block-size: 12rem; overflow-y: auto;"></div>
+        </div>
+
         <div>
           <h2 class="card-title" style="margin-block-end: 0.5rem;">Compras fiadas (precios históricos por fecha)</h2>
           <div id="estado-cuenta-ventas-list" class="view-stack" style="max-block-size: 15rem; overflow-y: auto;"></div>
@@ -836,6 +998,7 @@
         </div>
       </div>
       <footer class="dialog-footer">
+        <button type="button" class="btn btn-tonal" id="btn-estado-registrar-cargo">+ Adeudo previo</button>
         <button type="button" class="btn btn-accent" id="btn-estado-registrar-abono">Registrar abono</button>
         <button type="submit" value="close" class="btn btn-primary">Cerrar</button>
       </footer>

@@ -91,6 +91,7 @@ try {
         $id = normalize_uuid($_GET['id'] ?? (read_json_body()['id'] ?? ''));
         $stmt = $pdo->prepare('UPDATE productos SET activo = 0 WHERE id = :id');
         $stmt->execute([':id' => $id]);
+        rotate_sync_state();
         json_response(['ok' => true, 'deleted_id' => $id]);
     }
 

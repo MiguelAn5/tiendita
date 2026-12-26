@@ -83,10 +83,6 @@ function get_attempt_status(PDO $pdo, string $ipKey, int $maxAttempts): array
 }
 
 try {
-    ensure_schema_installed();
-    $pdo = get_db(true);
-    ensure_auth_table($pdo);
-
     $cfg = require __DIR__ . '/config.php';
     $expectedPin = (string) ($cfg['access_pin'] ?? '0811');
     $maxAttempts = (int) ($cfg['max_pin_attempts'] ?? 3);
@@ -94,46 +90,60 @@ try {
     $ipKey = get_client_ip_key();
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+    // Ruta rápida sin tocar TiDB/MySQL cuando la sesión PHP ya está autenticada
+    if ($method === 'GET' && !empty($_SESSION['tiendita_authenticated'])) {
+        json_response([
+            'ok'                     => true,
+            'authenticated'          => true,
+            'max_attempts'           => $maxAttempts,
+            'remaining_attempts'     => $maxAttempts,
+            'locked'                 => false,
+            'lock_remaining_seconds' => 0,
+        ]);
+    }
+
+    $body = $method === 'POST' ? read_json_body() : [];
+
+    // Cerrar sesión tampoco requiere abrir conexión a TiDB/MySQL
+    if ($method === 'POST' && (string) ($body['accion'] ?? 'login') === 'logout') {
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            setcookie(
+                session_name(),
+                '',
+                time() - 42000,
+                $params['path'],
+                $params['domain'] ?? '',
+                (bool) $params['secure'],
+                (bool) $params['httponly']
+            );
+        }
+        session_destroy();
+
+        json_response([
+            'ok'            => true,
+            'authenticated' => false,
+        ]);
+    }
+
+    ensure_schema_installed();
+    $pdo = get_db(true);
+
     if ($method === 'GET') {
-        $isAuth = !empty($_SESSION['tiendita_authenticated']);
         $status = get_attempt_status($pdo, $ipKey, $maxAttempts);
 
         json_response([
             'ok'                     => true,
-            'authenticated'          => $isAuth,
+            'authenticated'          => false,
             'max_attempts'           => $maxAttempts,
-            'remaining_attempts'     => $isAuth ? $maxAttempts : $status['remaining_attempts'],
-            'locked'                 => $isAuth ? false : $status['locked'],
-            'lock_remaining_seconds' => $isAuth ? 0 : $status['lock_remaining_seconds'],
+            'remaining_attempts'     => $status['remaining_attempts'],
+            'locked'                 => $status['locked'],
+            'lock_remaining_seconds' => $status['lock_remaining_seconds'],
         ]);
     }
 
     if ($method === 'POST') {
-        $body = read_json_body();
-        $accion = (string) ($body['accion'] ?? 'login');
-
-        if ($accion === 'logout') {
-            $_SESSION = [];
-            if (ini_get('session.use_cookies')) {
-                $params = session_get_cookie_params();
-                setcookie(
-                    session_name(),
-                    '',
-                    time() - 42000,
-                    $params['path'],
-                    $params['domain'] ?? '',
-                    (bool) $params['secure'],
-                    (bool) $params['httponly']
-                );
-            }
-            session_destroy();
-
-            json_response([
-                'ok'            => true,
-                'authenticated' => false,
-            ]);
-        }
-
         $status = get_attempt_status($pdo, $ipKey, $maxAttempts);
         if ($status['locked']) {
             json_response([

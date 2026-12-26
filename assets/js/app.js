@@ -40,7 +40,8 @@ import {
   renderActiveTicketPanel,
   addOrIncrementLineInActiveSale,
   handlePosProductSelection,
-  stopPosCamera
+  stopPosCamera,
+  setPosMobilePane
 } from './pos.js';
 import {
   initFiadosModule,
@@ -317,6 +318,7 @@ function bindOpenSaleDialogs() {
     if (!actual) return;
     await removeOpenSale(actual.id);
     activeOpenSaleId = null;
+    setPosMobilePane('catalogo', { scrollTop: true });
     await renderOpenSalesTabs();
     await reloadProductsData();
     showToast(`Cuenta "${actual.nombre}" descartada`, 'info');
@@ -329,9 +331,11 @@ function bindEvents() {
   }
 
   document.getElementById('btn-sync-now').addEventListener('click', async () => {
-    const res = await syncNow();
+    const res = await syncNow({ forceCheck: true });
     if (res.ok) {
-      await reloadAllViewsData();
+      if (!res.unchanged) {
+        await reloadAllViewsData();
+      }
       showToast('Datos sincronizados con el servidor', 'success');
     } else if (res.offline) {
       showToast('Trabajando sin conexión. Se sincronizará al volver la red.', 'info');
@@ -344,6 +348,7 @@ function bindEvents() {
     const nueva = await createOpenSale();
     activeOpenSaleId = nueva.id;
     await setMeta('active_open_sale_id', activeOpenSaleId);
+    setPosMobilePane('catalogo', { scrollTop: true });
     await renderOpenSalesTabs();
     await reloadProductsData();
     showToast(`${nueva.nombre} abierta en espera`, 'success');
@@ -449,6 +454,8 @@ function bindEvents() {
 let appUnlockedInitialized = false;
 
 async function onAppUnlocked() {
+  await openDB();
+  await ensureOpenSalesInitialized();
   if (!appUnlockedInitialized) {
     appUnlockedInitialized = true;
     initSyncLifecycle();
@@ -457,15 +464,12 @@ async function onAppUnlocked() {
   await reloadAllViewsData();
   if (isAppAuthenticated()) {
     await syncNow();
-    await reloadAllViewsData();
   }
 }
 
 async function bootstrap() {
-  await openDB();
-  await ensureOpenSalesInitialized();
   bindEvents();
-  await registerServiceWorker();
+  registerServiceWorker();
 
   await initAuthGate({
     onUnlocked: onAppUnlocked,

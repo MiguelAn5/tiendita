@@ -8,6 +8,7 @@ import {
   getById,
   getAllByIndex,
   saveClienteOffline,
+  registerCargoFiadoOffline,
   registerAbonoOffline
 } from './db.js';
 import { syncNow } from './sync.js';
@@ -16,6 +17,8 @@ import {
   formatQty,
   roundMoneyNum,
   roundMoneyStr,
+  todayIsoDate,
+  toSqlDatetime,
   showToast,
   flushQueuedToasts
 } from './utils.js';
@@ -158,6 +161,13 @@ function renderClientesTable() {
     btnAbono.setAttribute('aria-label', `Registrar abono de ${cli.nombre}`);
     btnAbono.addEventListener('click', () => openAbonoDialog(cli.id));
 
+    const btnCargoPrevio = document.createElement('button');
+    btnCargoPrevio.type = 'button';
+    btnCargoPrevio.className = 'btn btn-tonal btn-sm';
+    btnCargoPrevio.textContent = '+ Adeudo previo';
+    btnCargoPrevio.setAttribute('aria-label', `Registrar adeudo previo de ${cli.nombre}`);
+    btnCargoPrevio.addEventListener('click', () => openCargoPrevioDialog(cli.id));
+
     const btnCuenta = document.createElement('button');
     btnCuenta.type = 'button';
     btnCuenta.className = 'btn btn-ghost btn-sm';
@@ -172,7 +182,7 @@ function renderClientesTable() {
     btnEdit.setAttribute('aria-label', `Editar datos de ${cli.nombre}`);
     btnEdit.addEventListener('click', () => openClienteDialog({ clienteId: cli.id }));
 
-    actWrap.append(btnAbono, btnCuenta, btnEdit);
+    actWrap.append(btnAbono, btnCargoPrevio, btnCuenta, btnEdit);
     tdAcc.appendChild(actWrap);
 
     tr.append(th, tdContacto, tdSaldo, tdAcc);
@@ -204,8 +214,52 @@ export async function openClienteDialog({ clienteId = null, onSaved = null } = {
     ? cli.limite_credito
     : '';
 
+  // El campo de adeudo inicial se muestra en altas nuevas; para personas ya existentes está "+ Adeudo previo"
+  const groupSaldoIni = document.getElementById('group-cli-saldo-inicial');
+  const inputSaldoIni = document.getElementById('cli-saldo-inicial');
+  const inputSaldoNota = document.getElementById('cli-saldo-nota');
+  if (groupSaldoIni) groupSaldoIni.hidden = Boolean(cli);
+  if (inputSaldoIni instanceof HTMLInputElement) inputSaldoIni.value = '';
+  if (inputSaldoNota instanceof HTMLInputElement) inputSaldoNota.value = '';
+
   dialog.showModal();
   document.getElementById('cli-nombre')?.focus();
+}
+
+export async function openCargoPrevioDialog(clienteId) {
+  const cli = await getById('clientes', clienteId);
+  const dialog = document.getElementById('dialog-cargo-fiado');
+  const form = document.getElementById('form-cargo-fiado');
+  if (!cli || !(dialog instanceof HTMLDialogElement) || !(form instanceof HTMLFormElement)) return;
+
+  form.reset();
+  dialog.returnValue = '';
+  const deudaActual = roundMoneyNum(cli.saldo_pendiente);
+
+  document.getElementById('cargo-cliente-id').value = cli.id;
+  document.getElementById('cargo-dialog-title').textContent = `Adeudo previo: ${cli.nombre}`;
+  document.getElementById('cargo-deuda-actual').textContent = formatMoney(deudaActual);
+
+  const fechaInput = document.getElementById('cargo-fecha');
+  if (fechaInput instanceof HTMLInputElement) {
+    fechaInput.value = todayIsoDate();
+  }
+
+  const montoInput = document.getElementById('cargo-monto');
+  const updatePreview = () => {
+    const extra = roundMoneyNum(montoInput.value || 0);
+    const nuevoTotal = roundMoneyNum(deudaActual + Math.max(0, extra));
+    const banner = document.getElementById('cargo-preview-banner');
+    if (banner) {
+      banner.textContent = `Nuevo saldo pendiente total: ${formatMoney(nuevoTotal)}`;
+    }
+  };
+
+  montoInput.oninput = updatePreview;
+  updatePreview();
+
+  dialog.showModal();
+  montoInput.focus();
 }
 
 export async function openAbonoDialog(clienteId) {
@@ -270,13 +324,62 @@ async function openEstadoCuentaDialog(clienteId) {
     };
   }
 
-  const [ventasCli, abonosCli] = await Promise.all([
+  const btnCargoAqui = document.getElementById('btn-estado-registrar-cargo');
+  if (btnCargoAqui) {
+    btnCargoAqui.onclick = () => {
+      dialog.close();
+      openCargoPrevioDialog(cli.id);
+    };
+  }
+
+  const [cargosCli, ventasCli, abonosCli] = await Promise.all([
+    getAllByIndex('cargos_fiado', 'cliente_id', clienteId),
     getAllByIndex('ventas', 'cliente_id', clienteId),
     getAllByIndex('abonos_fiado', 'cliente_id', clienteId)
   ]);
 
+  const cargosSorted = cargosCli.toSorted((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
   const ventasSorted = ventasCli.toSorted((a, b) => String(b.fecha_venta).localeCompare(String(a.fecha_venta)));
   const abonosSorted = abonosCli.toSorted((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+
+  // Renderizar adeudos previos de libreta si existen
+  const cargosWrap = document.getElementById('estado-cuenta-cargos-wrap');
+  const cargosList = document.getElementById('estado-cuenta-cargos-list');
+  if (cargosWrap && cargosList) {
+    if (cargosSorted.length === 0) {
+      cargosWrap.hidden = true;
+      cargosList.replaceChildren();
+    } else {
+      cargosWrap.hidden = false;
+      const cargoNodes = cargosSorted.map((cf) => {
+        const box = document.createElement('div');
+        box.className = 'stat-box stat-box-accent';
+        box.style.gridRow = 'auto';
+        box.style.display = 'flex';
+        box.style.justifyContent = 'space-between';
+        box.style.alignItems = 'center';
+        box.style.flexWrap = 'wrap';
+        box.style.gap = '0.5rem';
+
+        const infoDiv = document.createElement('div');
+        const titleStrong = document.createElement('strong');
+        titleStrong.textContent = cf.concepto || 'Adeudo anterior al sistema';
+        const dateMeta = document.createElement('span');
+        dateMeta.className = 'prod-cell-meta';
+        dateMeta.textContent = `Registrado: ${cf.fecha}`;
+        infoDiv.append(titleStrong, dateMeta);
+
+        const pendNum = roundMoneyNum(cf.saldo_pendiente);
+        const badge = pendNum > 0
+          ? makeBadge(`Debe ${formatMoney(pendNum)} de ${formatMoney(cf.monto)}`, 'badge-both')
+          : makeBadge(`Liquidado (${formatMoney(cf.monto)})`, 'badge-ok');
+
+        box.append(infoDiv, badge);
+        return box;
+      });
+      cargosList.replaceChildren(...cargoNodes);
+    }
+  }
 
   // Renderizar compras fiadas con desglose histórico de productos
   const ventasBox = document.getElementById('estado-cuenta-ventas-list');
@@ -388,12 +491,17 @@ export function initFiadosModule(opts = {}) {
     e.preventDefault();
 
     const idVal = document.getElementById('cli-id').value.trim() || undefined;
+    const saldoIniRaw = !idVal ? document.getElementById('cli-saldo-inicial')?.value : '';
+    const saldoNotaRaw = !idVal ? document.getElementById('cli-saldo-nota')?.value : '';
+
     const saved = await saveClienteOffline({
       id: idVal,
       nombre: document.getElementById('cli-nombre').value,
       referencia: document.getElementById('cli-referencia').value,
       telefono: document.getElementById('cli-telefono').value,
-      limite_credito: document.getElementById('cli-limite').value
+      limite_credito: document.getElementById('cli-limite').value,
+      saldo_inicial: saldoIniRaw,
+      saldo_nota: saldoNotaRaw
     });
 
     const cb = afterSaveClienteCallback;
@@ -447,6 +555,51 @@ export function initFiadosModule(opts = {}) {
 
   abonoDialog?.addEventListener('close', () => {
     abonoDialog.returnValue = '';
+    flushQueuedToasts();
+  });
+
+  const cargoDialog = document.getElementById('dialog-cargo-fiado');
+  const cargoForm = document.getElementById('form-cargo-fiado');
+
+  cargoForm?.addEventListener('submit', async (e) => {
+    if (e.submitter && e.submitter.getAttribute('value') === 'cancel') return;
+    e.preventDefault();
+
+    const cid = document.getElementById('cargo-cliente-id').value;
+    const montoInput = document.getElementById('cargo-monto');
+    const montoVal = roundMoneyNum(montoInput.value);
+    const fechaDateVal = document.getElementById('cargo-fecha')?.value || '';
+    const conceptoVal = document.getElementById('cargo-concepto')?.value || '';
+
+    if (montoVal <= 0) {
+      montoInput.setCustomValidity('Ingresa un monto mayor a $0.00');
+      montoInput.reportValidity();
+      return;
+    }
+
+    const nowTimePart = toSqlDatetime().slice(11);
+    const fechaSql = fechaDateVal ? `${fechaDateVal} ${nowTimePart}` : toSqlDatetime();
+
+    await registerCargoFiadoOffline({
+      cliente_id: cid,
+      monto: montoVal,
+      concepto: conceptoVal,
+      fecha: fechaSql
+    });
+
+    cargoDialog.close('saved');
+    await reloadFiadosData();
+    await hooks.onClientesChanged();
+    showToast(`Adeudo previo de ${formatMoney(montoVal)} registrado en cuenta`, 'success');
+    syncNow();
+  });
+
+  document.getElementById('cargo-monto')?.addEventListener('input', (e) => {
+    e.target.setCustomValidity('');
+  });
+
+  cargoDialog?.addEventListener('close', () => {
+    cargoDialog.returnValue = '';
     flushQueuedToasts();
   });
 

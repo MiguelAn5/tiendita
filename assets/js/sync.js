@@ -7,11 +7,13 @@ import {
   deleteRecord,
   putRecord,
   getMeta,
+  setMeta,
   applyServerPull,
   countStore
 } from './db.js';
 
 let isSyncing = false;
+let lastSyncCheckMs = 0;
 const statusListeners = new Set();
 const dataListeners = new Set();
 
@@ -88,7 +90,7 @@ export async function refreshPendingBadge() {
   return currentStatus;
 }
 
-export async function syncNow({ forceFull = false } = {}) {
+export async function syncNow({ forceFull = false, forceCheck = false, minIdleIntervalMs = 0 } = {}) {
   if (isSyncing) return { ok: false, skipped: true };
 
   const pendingOps = await getPendingSyncOps();
@@ -97,17 +99,31 @@ export async function syncNow({ forceFull = false } = {}) {
     return { ok: false, offline: true };
   }
 
+  // En modo híbrido, evitar ráfagas repetidas al cambiar rápido de ventana si no hay cola pendiente
+  if (
+    pendingOps.length === 0 &&
+    !forceFull &&
+    !forceCheck &&
+    minIdleIntervalMs > 0 &&
+    Date.now() - lastSyncCheckMs < minIdleIntervalMs
+  ) {
+    return { ok: true, skipped: true, unchanged: true };
+  }
+
   isSyncing = true;
-  emitStatus({
-    state: 'syncing',
-    pendingCount: pendingOps.length,
-    message: pendingOps.length > 0
-      ? `Sincronizando ${pendingOps.length} cambio${pendingOps.length === 1 ? '' : 's'}...`
-      : 'Actualizando datos...'
-  });
+  if (pendingOps.length > 0 || forceFull || forceCheck) {
+    emitStatus({
+      state: 'syncing',
+      pendingCount: pendingOps.length,
+      message: pendingOps.length > 0
+        ? `Sincronizando ${pendingOps.length} cambio${pendingOps.length === 1 ? '' : 's'}...`
+        : 'Verificando servidor...'
+    });
+  }
 
   try {
     const since = forceFull ? '' : (await getMeta('last_sync_since', '')) || '';
+    const syncToken = (forceFull || forceCheck) ? '' : (await getMeta('last_sync_token', '')) || '';
     const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(12000)
       : undefined;
@@ -121,6 +137,8 @@ export async function syncNow({ forceFull = false } = {}) {
       signal,
       body: JSON.stringify({
         since,
+        sync_token: syncToken,
+        force_check: Boolean(forceCheck),
         operaciones: pendingOps.map((op) => ({
           op_id: op.op_id,
           tipo: op.tipo,
@@ -144,6 +162,23 @@ export async function syncNow({ forceFull = false } = {}) {
       throw new Error(data?.error || 'Respuesta inválida del servidor');
     }
 
+    lastSyncCheckMs = Date.now();
+
+    // Respuesta rápida híbrida (0 consultas SQL en TiDB): no hubo cambios desde nuestro sync_token
+    if (data.unchanged === true && pendingOps.length === 0) {
+      if (data.sync_token) {
+        await setMeta('last_sync_token', data.sync_token);
+      }
+      isSyncing = false;
+      emitStatus({
+        state: 'online',
+        pendingCount: 0,
+        lastSync: currentStatus.lastSync || data.server_time,
+        message: 'En línea · Sincronizado'
+      });
+      return { ok: true, unchanged: true, data };
+    }
+
     let failedOps = 0;
     for (const res of data.push_results || []) {
       if (res.ok) {
@@ -162,8 +197,10 @@ export async function syncNow({ forceFull = false } = {}) {
     }
 
     const remainingPending = await countStore('sync_queue');
+    let pullChanged = false;
     if (remainingPending === 0) {
-      await applyServerPull(data);
+      const pullRes = await applyServerPull(data);
+      pullChanged = Boolean(pullRes?.changed);
     }
 
     isSyncing = false;
@@ -184,8 +221,10 @@ export async function syncNow({ forceFull = false } = {}) {
       });
     }
 
-    emitDataUpdated();
-    return { ok: true, data };
+    if (pullChanged || pendingOps.length > 0) {
+      emitDataUpdated();
+    }
+    return { ok: true, unchanged: !pullChanged && pendingOps.length === 0, data };
   } catch (err) {
     isSyncing = false;
     const remainingPending = await countStore('sync_queue');
@@ -222,15 +261,16 @@ export function initSyncLifecycle() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && navigator.onLine && !isLocked()) {
-      syncNow();
+      syncNow({ minIdleIntervalMs: 20000 });
     }
   });
 
+  // Respaldo híbrido espaciado (cada 4 minutos): verifica el marcador ligero en < 1 ms con 0 consultas a TiDB
   setInterval(() => {
     if (navigator.onLine && document.visibilityState === 'visible' && !isLocked()) {
-      syncNow();
+      syncNow({ minIdleIntervalMs: 60000 });
     }
-  }, 45000);
+  }, 240000);
 
   refreshPendingBadge();
 }

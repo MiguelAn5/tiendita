@@ -15,15 +15,18 @@ import {
 } from './utils.js';
 
 const DB_NAME = 'tiendita_idb';
-const DB_VERSION = 1;
+const CARGOS_DB_NAME = 'tiendita_cargos_idb';
 
 let dbPromise = null;
+let cargosDbPromise = null;
 
 export function openDB() {
   if (dbPromise) return dbPromise;
 
   dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    // Abrir sin forzar incremento de versión para nunca quedar bloqueado (onblocked)
+    // por pestañas previas v1 abiertas en el navegador o PWA instalada.
+    const req = indexedDB.open(DB_NAME);
 
     req.onupgradeneeded = (event) => {
       const db = event.target.result;
@@ -71,11 +74,51 @@ export function openDB() {
       }
     };
 
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
   });
 
   return dbPromise;
+}
+
+function openCargosDB() {
+  if (cargosDbPromise) return cargosDbPromise;
+
+  cargosDbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(CARGOS_DB_NAME, 1);
+
+    req.onupgradeneeded = (event) => {
+      const db = event.target.result;
+      if (!db.objectStoreNames.contains('cargos_fiado')) {
+        const s = db.createObjectStore('cargos_fiado', { keyPath: 'id' });
+        s.createIndex('cliente_id', 'cliente_id', { unique: false });
+        s.createIndex('fecha', 'fecha', { unique: false });
+      }
+    };
+
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        cargosDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+  });
+
+  return cargosDbPromise;
+}
+
+function openStoreDB(storeName) {
+  return storeName === 'cargos_fiado' ? openCargosDB() : openDB();
 }
 
 function reqToPromise(request) {
@@ -94,25 +137,25 @@ function txDone(tx) {
 }
 
 export async function getAll(storeName) {
-  const db = await openDB();
+  const db = await openStoreDB(storeName);
   const tx = db.transaction(storeName, 'readonly');
   return reqToPromise(tx.objectStore(storeName).getAll());
 }
 
 export async function getById(storeName, key) {
-  const db = await openDB();
+  const db = await openStoreDB(storeName);
   const tx = db.transaction(storeName, 'readonly');
   return reqToPromise(tx.objectStore(storeName).get(key));
 }
 
 export async function getAllByIndex(storeName, indexName, value) {
-  const db = await openDB();
+  const db = await openStoreDB(storeName);
   const tx = db.transaction(storeName, 'readonly');
   return reqToPromise(tx.objectStore(storeName).index(indexName).getAll(value));
 }
 
 export async function putRecord(storeName, record) {
-  const db = await openDB();
+  const db = await openStoreDB(storeName);
   const tx = db.transaction(storeName, 'readwrite');
   tx.objectStore(storeName).put(record);
   await txDone(tx);
@@ -120,14 +163,14 @@ export async function putRecord(storeName, record) {
 }
 
 export async function deleteRecord(storeName, key) {
-  const db = await openDB();
+  const db = await openStoreDB(storeName);
   const tx = db.transaction(storeName, 'readwrite');
   tx.objectStore(storeName).delete(key);
   await txDone(tx);
 }
 
 export async function countStore(storeName) {
-  const db = await openDB();
+  const db = await openStoreDB(storeName);
   const tx = db.transaction(storeName, 'readonly');
   return reqToPromise(tx.objectStore(storeName).count());
 }
@@ -387,7 +430,60 @@ export async function saveClienteOffline(input) {
 
   await putRecord('clientes', record);
   await enqueueSyncOp('cliente_upsert', record);
+
+  // Si es alta nueva y se capturó un adeudo previo al sistema, registrarlo como cargo idempotente
+  const saldoInicialNum = !previo && input.saldo_inicial !== undefined && input.saldo_inicial !== ''
+    ? roundMoneyNum(input.saldo_inicial)
+    : 0;
+
+  if (saldoInicialNum > 0) {
+    await registerCargoFiadoOffline({
+      cliente_id: id,
+      monto: saldoInicialNum,
+      concepto: (input.saldo_nota || '').trim() || 'Adeudo anterior al sistema',
+      fecha: ahora
+    });
+    return (await getById('clientes', id)) || record;
+  }
+
   return record;
+}
+
+export async function registerCargoFiadoOffline({ cliente_id, monto, concepto = '', fecha = null }) {
+  const cliente = await getById('clientes', cliente_id);
+  if (!cliente) throw new Error('Cliente no encontrado.');
+
+  const montoNum = roundMoneyNum(monto);
+  if (montoNum <= 0) throw new Error('El monto del adeudo previo debe ser mayor a $0.00');
+
+  const deviceId = await getDeviceId();
+  const id = uuidv4();
+  const fechaCargo = fecha || toSqlDatetime();
+  const montoStr = roundMoneyStr(montoNum);
+
+  const cargoRecord = {
+    id,
+    cliente_id,
+    monto: montoStr,
+    saldo_pendiente: montoStr,
+    concepto: (concepto || '').trim() || 'Adeudo anterior al sistema',
+    fecha: fechaCargo,
+    dispositivo_origen: deviceId,
+    created_at: fechaCargo,
+    updated_at: fechaCargo
+  };
+
+  await putRecord('cargos_fiado', cargoRecord);
+
+  const nuevoSaldoCliente = roundMoneyStr(roundMoneyNum(cliente.saldo_pendiente) + montoNum);
+  await putRecord('clientes', {
+    ...cliente,
+    saldo_pendiente: nuevoSaldoCliente,
+    updated_at: fechaCargo
+  });
+
+  await enqueueSyncOp('cargo_fiado_registrar', cargoRecord);
+  return cargoRecord;
 }
 
 export async function registerAbonoOffline({ cliente_id, venta_id = null, monto, notas = '', fecha = null }) {
@@ -421,25 +517,53 @@ export async function registerAbonoOffline({ cliente_id, venta_id = null, monto,
     updated_at: fechaAbono
   });
 
-  // Actualizar ventas pendientes localmente en orden FIFO
+  // Actualizar adeudos previos y ventas pendientes localmente en orden FIFO cronológico
   const ventasCliente = (await getAllByIndex('ventas', 'cliente_id', cliente_id))
-    .filter((v) => v.estado === 'pendiente_pago' && roundMoneyNum(v.saldo_pendiente) > 0)
-    .sort((a, b) => String(a.fecha_venta).localeCompare(String(b.fecha_venta)));
+    .filter((v) => v.estado === 'pendiente_pago' && roundMoneyNum(v.saldo_pendiente) > 0);
 
-  const objetivos = venta_id ? ventasCliente.filter((v) => v.id === venta_id) : ventasCliente;
-  let restante = montoNum;
-  for (const v of objetivos) {
-    if (restante <= 0) break;
-    const saldoV = roundMoneyNum(v.saldo_pendiente);
-    const aplicar = Math.min(restante, saldoV);
-    const nuevoSaldoV = roundMoneyNum(saldoV - aplicar);
-    await putRecord('ventas', {
-      ...v,
-      monto_pagado: roundMoneyStr(roundMoneyNum(v.monto_pagado) + aplicar),
-      saldo_pendiente: roundMoneyStr(nuevoSaldoV),
-      estado: nuevoSaldoV <= 0 ? 'completada' : 'pendiente_pago',
-      updated_at: fechaAbono
+  let deudasOrdenadas = [];
+  if (venta_id) {
+    deudasOrdenadas = ventasCliente
+      .filter((v) => v.id === venta_id)
+      .map((v) => ({ origen: 'venta', fechaOrden: v.fecha_venta, record: v }));
+  } else {
+    const cargosCliente = (await getAllByIndex('cargos_fiado', 'cliente_id', cliente_id))
+      .filter((cf) => roundMoneyNum(cf.saldo_pendiente) > 0);
+
+    deudasOrdenadas = [
+      ...cargosCliente.map((cf) => ({ origen: 'cargo', fechaOrden: cf.fecha, record: cf })),
+      ...ventasCliente.map((v) => ({ origen: 'venta', fechaOrden: v.fecha_venta, record: v }))
+    ].sort((a, b) => {
+      const cmp = String(a.fechaOrden).localeCompare(String(b.fechaOrden));
+      if (cmp !== 0) return cmp;
+      if (a.origen !== b.origen) return a.origen === 'cargo' ? -1 : 1;
+      return String(a.record.created_at || '').localeCompare(String(b.record.created_at || ''));
     });
+  }
+
+  let restante = montoNum;
+  for (const itemDeuda of deudasOrdenadas) {
+    if (restante <= 0) break;
+    const rec = itemDeuda.record;
+    const saldoActual = roundMoneyNum(rec.saldo_pendiente);
+    const aplicar = Math.min(restante, saldoActual);
+    const nuevoSaldo = roundMoneyNum(saldoActual - aplicar);
+
+    if (itemDeuda.origen === 'cargo') {
+      await putRecord('cargos_fiado', {
+        ...rec,
+        saldo_pendiente: roundMoneyStr(nuevoSaldo),
+        updated_at: fechaAbono
+      });
+    } else {
+      await putRecord('ventas', {
+        ...rec,
+        monto_pagado: roundMoneyStr(roundMoneyNum(rec.monto_pagado) + aplicar),
+        saldo_pendiente: roundMoneyStr(nuevoSaldo),
+        estado: nuevoSaldo <= 0 ? 'completada' : 'pendiente_pago',
+        updated_at: fechaAbono
+      });
+    }
     restante = roundMoneyNum(restante - aplicar);
   }
 
@@ -637,13 +761,19 @@ export async function applyServerPull(data) {
     sc.productos === 0 &&
     sc.clientes === 0 &&
     sc.ventas === 0 &&
-    sc.abonos === 0;
+    sc.abonos === 0 &&
+    (sc.cargos ?? 0) === 0;
 
   if (serverIsEmpty) {
     const localProdCount = await countStore('productos');
     const localVentasCount = await countStore('ventas');
     const localClientesCount = await countStore('clientes');
     const hadSyncedData = localProdCount > 0 || localVentasCount > 0 || localClientesCount > 0;
+
+    const cargosDb = await openCargosDB();
+    const txResetCargos = cargosDb.transaction('cargos_fiado', 'readwrite');
+    txResetCargos.objectStore('cargos_fiado').clear();
+    await txDone(txResetCargos);
 
     const txReset = db.transaction(
       ['productos', 'historial_precios', 'clientes', 'ventas', 'abonos_fiado', 'ventas_abiertas', 'meta'],
@@ -675,8 +805,11 @@ export async function applyServerPull(data) {
     if (data.server_time) {
       txReset.objectStore('meta').put({ clave: 'last_sync_since', valor: data.server_time });
     }
+    if (data.sync_token) {
+      txReset.objectStore('meta').put({ clave: 'last_sync_token', valor: data.sync_token });
+    }
     await txDone(txReset);
-    return;
+    return { changed: hadSyncedData };
   }
 
   const pulledHist = data.historial_precios || [];
@@ -694,6 +827,44 @@ export async function applyServerPull(data) {
     await txDone(txClean);
   }
 
+  const pulledProds = data.productos || [];
+  const pulledClientes = data.clientes || [];
+  const pulledVentas = data.ventas || [];
+  const pulledAbonos = data.abonos_fiado || [];
+  const pulledCargos = data.cargos_fiado || [];
+  const hasAnyDelta =
+    Boolean(data.is_full_sync) ||
+    pulledProds.length > 0 ||
+    pulledHist.length > 0 ||
+    pulledClientes.length > 0 ||
+    pulledVentas.length > 0 ||
+    pulledAbonos.length > 0 ||
+    pulledCargos.length > 0;
+
+  if (!hasAnyDelta) {
+    const txMeta = db.transaction('meta', 'readwrite');
+    if (data.server_time) {
+      txMeta.objectStore('meta').put({ clave: 'last_sync_since', valor: data.server_time });
+    }
+    if (data.sync_token) {
+      txMeta.objectStore('meta').put({ clave: 'last_sync_token', valor: data.sync_token });
+    }
+    await txDone(txMeta);
+    return { changed: false };
+  }
+
+  if (data.is_full_sync || pulledCargos.length > 0) {
+    const cargosDb = await openCargosDB();
+    const txCargos = cargosDb.transaction('cargos_fiado', 'readwrite');
+    if (data.is_full_sync) {
+      txCargos.objectStore('cargos_fiado').clear();
+    }
+    for (const cf of pulledCargos) {
+      txCargos.objectStore('cargos_fiado').put(cf);
+    }
+    await txDone(txCargos);
+  }
+
   const tx = db.transaction(
     ['productos', 'historial_precios', 'clientes', 'ventas', 'abonos_fiado', 'meta'],
     'readwrite'
@@ -707,7 +878,7 @@ export async function applyServerPull(data) {
     tx.objectStore('abonos_fiado').clear();
   }
 
-  for (const p of data.productos || []) {
+  for (const p of pulledProds) {
     tx.objectStore('productos').put(p);
   }
   for (const h of pulledHist) {
@@ -716,20 +887,24 @@ export async function applyServerPull(data) {
       key: `s-${h.id}`
     });
   }
-  for (const c of data.clientes || []) {
+  for (const c of pulledClientes) {
     tx.objectStore('clientes').put(c);
   }
-  for (const v of data.ventas || []) {
+  for (const v of pulledVentas) {
     tx.objectStore('ventas').put(v);
   }
-  for (const a of data.abonos_fiado || []) {
+  for (const a of pulledAbonos) {
     tx.objectStore('abonos_fiado').put(a);
   }
   if (data.server_time) {
     tx.objectStore('meta').put({ clave: 'last_sync_since', valor: data.server_time });
   }
+  if (data.sync_token) {
+    tx.objectStore('meta').put({ clave: 'last_sync_token', valor: data.sync_token });
+  }
 
   await txDone(tx);
+  return { changed: true };
 }
 
 export async function getLocalDiagnostics() {
